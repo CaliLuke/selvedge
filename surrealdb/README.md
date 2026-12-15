@@ -13,7 +13,7 @@ GB of disk space. From your application module, install the Go adapter
 and build its matching native archive outside the Go module cache.
 
 ```sh
-go get github.com/CaliLuke/selvedge/surrealdb@v0.9.0
+go get github.com/CaliLuke/selvedge@v0.9.0 github.com/CaliLuke/selvedge/surrealdb@v0.9.0
 adapter=$(go list -m -f '{{.Dir}}' github.com/CaliLuke/selvedge/surrealdb)
 export CARGO_TARGET_DIR="$PWD/.cache/selvedge-surreal"
 cargo build --locked --manifest-path "$adapter/native/Cargo.toml"
