@@ -156,7 +156,7 @@ func TestCoroutineExitsBeforeLeaseRelease(t *testing.T) {
 }
 func testCoroutineExitsBeforeLeaseRelease(t *testing.T, factory replayAppFactory) {
 	h := newTypedReplayHarness(t, factory)
-	fs := faultstore.New(h.app.storage)
+	fs := faultstore.New(h.app.Storage())
 	h.app.engine = replay.NewEngine(fs, h.app.hooks, "coroutine", errorCodec{})
 	var exited atomic.Bool
 	releases := 0

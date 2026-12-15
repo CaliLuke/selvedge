@@ -5,10 +5,6 @@ import (
 	"errors"
 )
 
-// ScopeTarget identifies an already issued activity, timer, or child.
-type ScopeTarget struct{ Key, Command, Kind string }
-type ScopeCancel struct{ Targets []ScopeTarget }
-
 // cancelScopeTargets runs only inside commitObservation's instance-row fence.
 // Filled outcomes retain their value and delivery position; only new cancel
 // observations are delivered at the cancel command's position.

@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
-	"github.com/CaliLuke/selvedge/internal/storage"
 	"github.com/CaliLuke/selvedge/retry"
 )
 
@@ -93,14 +93,14 @@ func (a *App) wakeActivityWorkers() {
 }
 
 // runActivityTask is shared by pool and inline execution; the durable claim has committed.
-func (a *App) runActivityTask(parent context.Context, s storage.Storage, task *storage.ActivityTask, check func() error) error {
+func (a *App) runActivityTask(parent context.Context, s backend.Store, task *backend.ActivityTask, check func() error) error {
 	// An interrupted attempt is retryable work; release with a context independent of shutdown.
 	completed := false
 	defer func() {
 		if !completed {
 			releaseCtx, releaseCancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 			defer releaseCancel()
-			if err := s.ReleaseActivityTask(releaseCtx, task.Claim()); err != nil && !errors.Is(err, storage.ErrFenced) {
+			if err := s.ReleaseActivityTask(releaseCtx, task.Claim()); err != nil && !errors.Is(err, backend.ErrFenced) {
 				slog.Debug("release activity claim", "error", err)
 			}
 			a.wakeActivityWorkers()
@@ -117,7 +117,7 @@ func (a *App) runActivityTask(parent context.Context, s storage.Storage, task *s
 		return err
 	}
 	if inst == nil {
-		return storage.ErrInstanceNotFound
+		return backend.ErrInstanceNotFound
 	}
 	var options ActivityOptions
 	if err := json.Unmarshal(task.Options, &options); err != nil {
@@ -169,7 +169,7 @@ func (a *App) runActivityTask(parent context.Context, s storage.Storage, task *s
 		return cause
 	}
 	var data []byte
-	event := storage.HistoryActivityCompleted
+	event := backend.HistoryActivityCompleted
 	terminal := definition.nonRetryable(runErr)
 	if runErr == nil {
 		data, err = json.Marshal(result)
@@ -181,7 +181,7 @@ func (a *App) runActivityTask(parent context.Context, s storage.Storage, task *s
 	shouldRetry := false
 	delay := time.Duration(0)
 	if runErr != nil {
-		event = storage.HistoryActivityFailed
+		event = backend.HistoryActivityFailed
 		if !terminal {
 			if task.MaxAttempts > 0 && task.Failures+1 >= task.MaxAttempts {
 				runErr = &RetryExhaustedError{ActivityName: task.ActivityName, Attempts: task.Failures + 1, LastErr: runErr}
@@ -202,7 +202,7 @@ func (a *App) runActivityTask(parent context.Context, s storage.Storage, task *s
 	} else {
 		err = s.CompleteActivityTask(parent, task.Claim(), event, data)
 	}
-	if errors.Is(err, storage.ErrFenced) {
+	if errors.Is(err, backend.ErrFenced) {
 		cancel(errClaimLost)
 	}
 	if err == nil {
@@ -226,7 +226,7 @@ func (a *App) runActivityTask(parent context.Context, s storage.Storage, task *s
 
 	return err
 }
-func (a *App) renewActivityClaim(ctx context.Context, cancel context.CancelCauseFunc, s storage.Storage, task *storage.ActivityTask, heartbeat *activityHeartbeat, check func() error, done chan<- struct{}) {
+func (a *App) renewActivityClaim(ctx context.Context, cancel context.CancelCauseFunc, s backend.Store, task *backend.ActivityTask, heartbeat *activityHeartbeat, check func() error, done chan<- struct{}) {
 	defer close(done)
 	interval := a.config.lease.RenewInterval
 	if task.HeartbeatTimeoutMS > 0 {
@@ -272,7 +272,7 @@ func (a *App) runActivityWorkers() {
 		}
 		delay := cappedPollDelay(a.config.activityPollInterval, empty, a.config.maxPollInterval)
 		if count == 0 {
-			due, ok, err := a.storage.NextActivityDue(a.ctx, storage.TaskFilter{Names: a.registeredActivityNames(), Queues: a.config.activityQueues})
+			due, ok, err := a.storage.NextActivityDue(a.ctx, backend.TaskFilter{Names: a.registeredActivityNames(), Queues: a.config.activityQueues})
 			if err == nil && ok && due < delay {
 				if due > 0 {
 					delay = due
@@ -301,7 +301,7 @@ func (a *App) dispatchActivityTasks() (int, error) {
 	names := a.registeredActivityNames()
 	count := 0
 	for a.ctx.Err() == nil && a.activitySem.TryAcquire(1) {
-		tasks, err := a.storage.ClaimActivityTasks(a.ctx, a.config.workerID+"/"+uuid.NewString(), a.config.lease.TTL, 1, storage.TaskFilter{Names: names, Queues: a.config.activityQueues})
+		tasks, err := a.storage.ClaimActivityTasks(a.ctx, a.config.workerID+"/"+uuid.NewString(), a.config.lease.TTL, 1, backend.TaskFilter{Names: names, Queues: a.config.activityQueues})
 		if err != nil || len(tasks) == 0 {
 			a.activitySem.Release(1)
 			return count, err

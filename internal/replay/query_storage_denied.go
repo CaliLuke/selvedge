@@ -4,15 +4,10 @@ package replay
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
-	"github.com/CaliLuke/selvedge/internal/storage"
+	"github.com/CaliLuke/selvedge/backend"
 )
-
-func (s *queryStorage) Initialize(ctx context.Context) error {
-	return s.stop()
-}
 
 func (s *queryStorage) NotifyRunnable(context.Context) {
 	_ = s.stop()
@@ -22,46 +17,15 @@ func (s *queryStorage) Close() error {
 	return s.stop()
 }
 
-func (s *queryStorage) DB() *sql.DB {
-	_ = s.stop()
-	return nil
-}
-
-func (s *queryStorage) BeginTransaction(ctx context.Context) (context.Context, error) {
-	return nil, s.stop()
-}
-
-func (s *queryStorage) CommitTransaction(ctx context.Context) error {
+func (s *queryStorage) CreateInstance(ctx context.Context, instance *backend.WorkflowInstance) error {
 	return s.stop()
 }
 
-func (s *queryStorage) RollbackTransaction(ctx context.Context) error {
-	return s.stop()
-}
-
-func (s *queryStorage) InTransaction(ctx context.Context) bool {
-	_ = s.stop()
-	return false
-}
-
-func (s *queryStorage) Conn(ctx context.Context) storage.Executor {
-	_ = s.stop()
-	return nil
-}
-
-func (s *queryStorage) RegisterPostCommitCallback(ctx context.Context, cb func() error) error {
-	return s.stop()
-}
-
-func (s *queryStorage) CreateInstance(ctx context.Context, instance *storage.WorkflowInstance) error {
-	return s.stop()
-}
-
-func (s *queryStorage) RequestCancel(ctx context.Context, instanceID, reason string) (storage.WorkflowStatus, error) {
+func (s *queryStorage) RequestCancel(ctx context.Context, instanceID, reason string) (backend.WorkflowStatus, error) {
 	return "", s.stop()
 }
 
-func (s *queryStorage) CloseInstance(ctx context.Context, f storage.Fence, status storage.WorkflowStatus, output []byte, closeEvent *storage.HistoryEvent) error {
+func (s *queryStorage) CloseInstance(ctx context.Context, f backend.Fence, status backend.WorkflowStatus, output []byte, closeEvent *backend.HistoryEvent) error {
 	return s.stop()
 }
 
@@ -69,19 +33,19 @@ func (s *queryStorage) UpdateInstanceActivity(ctx context.Context, instanceID, a
 	return s.stop()
 }
 
-func (s *queryStorage) ListInstances(ctx context.Context, opts storage.ListInstancesOptions) (*storage.PaginationResult, error) {
+func (s *queryStorage) ListInstances(ctx context.Context, opts backend.ListInstancesOptions) (*backend.PaginationResult, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) AcquireLease(context.Context, string, string, time.Duration) (storage.Fence, bool, error) {
-	return storage.Fence{}, false, s.stop()
+func (s *queryStorage) AcquireLease(context.Context, string, string, time.Duration) (token backend.Fence, acquired bool, acquireErr error) {
+	return backend.Fence{}, false, s.stop()
 }
 
-func (s *queryStorage) RenewLease(context.Context, storage.Fence, time.Duration) (bool, error) {
+func (s *queryStorage) RenewLease(context.Context, backend.Fence, time.Duration) (bool, error) {
 	return false, s.stop()
 }
 
-func (s *queryStorage) ReleaseLease(context.Context, storage.Fence, bool) error {
+func (s *queryStorage) ReleaseLease(context.Context, backend.Fence, bool) error {
 	return s.stop()
 }
 
@@ -93,11 +57,11 @@ func (s *queryStorage) FindDispatchable(context.Context, int, ...string) ([]stri
 	return nil, s.stop()
 }
 
-func (s *queryStorage) RecordHistory(ctx context.Context, f *storage.Fence, event *storage.HistoryEvent) (*storage.HistoryEvent, error) {
+func (s *queryStorage) RecordHistory(ctx context.Context, f *backend.Fence, event *backend.HistoryEvent) (*backend.HistoryEvent, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) SetHistoryValueIfNull(ctx context.Context, f *storage.Fence, instanceID, key, cmd string, t storage.HistoryEventType, data []byte) (*storage.HistoryEvent, error) {
+func (s *queryStorage) SetHistoryValueIfNull(ctx context.Context, f *backend.Fence, instanceID, key, cmd string, t backend.HistoryEventType, data []byte) (*backend.HistoryEvent, error) {
 	return nil, s.stop()
 }
 
@@ -105,55 +69,55 @@ func (s *queryStorage) GetHistoryCount(ctx context.Context, instanceID string) (
 	return 0, s.stop()
 }
 
-func (s *queryStorage) ArrivedUndelivered(context.Context, string) (*storage.DeliveryBatch, error) {
+func (s *queryStorage) ArrivedUndelivered(context.Context, string) (*backend.DeliveryBatch, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) CommitObservation(context.Context, *storage.Fence, *storage.ObservationCommit) (*storage.ObservationResult, error) {
+func (s *queryStorage) CommitObservation(context.Context, *backend.Fence, *backend.ObservationCommit) (*backend.ObservationResult, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) CancelActivityAtYield(context.Context, *storage.Fence, string, string, string, []byte) (*storage.HistoryEvent, error) {
+func (s *queryStorage) CancelActivityAtYield(context.Context, *backend.Fence, string, string, string, []byte) (*backend.HistoryEvent, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) ClaimActivityTasks(context.Context, string, time.Duration, int, storage.TaskFilter) ([]*storage.ActivityTask, error) {
+func (s *queryStorage) ClaimActivityTasks(context.Context, string, time.Duration, int, backend.TaskFilter) ([]*backend.ActivityTask, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) ClaimActivityTask(context.Context, string, string, string, time.Duration, []string) (*storage.ActivityTask, error) {
+func (s *queryStorage) ClaimActivityTask(context.Context, string, string, string, time.Duration, []string) (*backend.ActivityTask, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) RenewActivityTask(context.Context, storage.TaskClaim, time.Duration, bool) error {
+func (s *queryStorage) RenewActivityTask(context.Context, backend.TaskClaim, time.Duration, bool) error {
 	return s.stop()
 }
 
-func (s *queryStorage) CompleteActivityTask(context.Context, storage.TaskClaim, storage.HistoryEventType, []byte) error {
+func (s *queryStorage) CompleteActivityTask(context.Context, backend.TaskClaim, backend.HistoryEventType, []byte) error {
 	return s.stop()
 }
 
-func (s *queryStorage) ReleaseActivityTask(context.Context, storage.TaskClaim) error {
+func (s *queryStorage) ReleaseActivityTask(context.Context, backend.TaskClaim) error {
 	return s.stop()
 }
 
-func (s *queryStorage) StartChild(context.Context, *storage.Fence, int64, string, string, *storage.WorkflowInstance) (*storage.HistoryEvent, error) {
+func (s *queryStorage) StartChild(context.Context, *backend.Fence, int64, string, string, *backend.WorkflowInstance) (*backend.HistoryEvent, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) CancelChild(context.Context, *storage.Fence, *storage.ChildCancel) (*storage.HistoryEvent, error) {
+func (s *queryStorage) CancelChild(context.Context, *backend.Fence, *backend.ChildCancel) (*backend.HistoryEvent, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) ReadSnapshot(context.Context, string) (*storage.InstanceSnapshot, error) {
+func (s *queryStorage) ReadSnapshot(context.Context, string) (*backend.InstanceSnapshot, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) FireTimer(context.Context, *storage.TimerSubscription) error {
+func (s *queryStorage) FireTimer(context.Context, *backend.TimerSubscription) error {
 	return s.stop()
 }
 
-func (s *queryStorage) FindExpiredTimers(ctx context.Context, limit int) ([]*storage.TimerSubscription, error) {
+func (s *queryStorage) FindExpiredTimers(ctx context.Context, limit int) ([]*backend.TimerSubscription, error) {
 	return nil, s.stop()
 }
 
@@ -165,7 +129,7 @@ func (s *queryStorage) AppendSignal(ctx context.Context, instanceID, channel str
 	return 0, s.stop()
 }
 
-func (s *queryStorage) NextSignal(ctx context.Context, instanceID, channel string) (*storage.Signal, error) {
+func (s *queryStorage) NextSignal(ctx context.Context, instanceID, channel string) (*backend.Signal, error) {
 	return nil, s.stop()
 }
 
@@ -181,19 +145,50 @@ func (s *queryStorage) CleanupExpiredSystemLocks(ctx context.Context) error {
 	return s.stop()
 }
 
-func (s *queryStorage) RetryActivityTask(context.Context, storage.TaskClaim, []byte, time.Duration) error {
+func (s *queryStorage) RetryActivityTask(context.Context, backend.TaskClaim, []byte, time.Duration) error {
 	return s.stop()
 }
-func (s *queryStorage) NextActivityDue(context.Context, storage.TaskFilter) (time.Duration, bool, error) {
+func (s *queryStorage) NextActivityDue(context.Context, backend.TaskFilter) (time.Duration, bool, error) {
 	return 0, false, s.stop()
 }
-func (s *queryStorage) ListActivityTasks(context.Context, string) ([]*storage.ActivityTask, error) {
+func (s *queryStorage) ListActivityTasks(context.Context, string) ([]*backend.ActivityTask, error) {
 	return nil, s.stop()
 }
 
-func (s *queryStorage) FindActivityTimeouts(context.Context, int) ([]*storage.ActivityTimeout, error) {
+func (s *queryStorage) FindActivityTimeouts(context.Context, int) ([]*backend.ActivityTimeout, error) {
 	return nil, s.stop()
 }
-func (s *queryStorage) TimeoutActivityTask(context.Context, *storage.ActivityTimeout, []byte) error {
+func (s *queryStorage) TimeoutActivityTask(context.Context, *backend.ActivityTimeout, []byte) error {
 	return s.stop()
+}
+
+func (s *queryStorage) HistoryIndex(context.Context, string) ([]backend.HistoryEntry, error) {
+	return nil, s.stop()
+}
+func (s *queryStorage) HistoryBatch(context.Context, string, []string) ([]*backend.HistoryEvent, error) {
+	return nil, s.stop()
+}
+
+func (s *queryStorage) ReadSnapshotIndex(context.Context, string) (*backend.SnapshotIndex, error) {
+	return nil, s.stop()
+}
+
+func (s *queryStorage) HistoryReservations(context.Context, string, []string) ([]*backend.HistoryEvent, error) {
+	return nil, s.stop()
+}
+
+func (s *queryStorage) OpenReplay(context.Context, string) (*backend.ReplayHead, error) {
+	return nil, s.stop()
+}
+func (s *queryStorage) ReplayPage(context.Context, backend.ReplayPoint, backend.HistoryCursor) ([]backend.HistoryEntry, error) {
+	return nil, s.stop()
+}
+func (s *queryStorage) ReplayKey(context.Context, backend.ReplayPoint, string) (*backend.HistoryEntry, error) {
+	return nil, s.stop()
+}
+func (s *queryStorage) ReplaySignals(context.Context, backend.ReplayPoint, int64) ([]backend.SignalPosition, error) {
+	return nil, s.stop()
+}
+func (s *queryStorage) ReplaySignalStats(context.Context, backend.ReplayPoint, string, int64) (backend.SignalStats, error) {
+	return backend.SignalStats{}, s.stop()
 }

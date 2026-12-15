@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"slices"
 
-	"github.com/CaliLuke/selvedge/internal/storage"
+	"github.com/CaliLuke/selvedge/backend"
 )
 
 // cancelScope is execution-local. Durable requests never mutate this tree.
@@ -17,7 +17,7 @@ type cancelScope struct {
 	parent      *cancelScope
 	attached    bool
 	cancelled   bool
-	targets     []storage.ScopeTarget
+	targets     []backend.ScopeTarget
 	owner       string
 }
 
@@ -58,7 +58,7 @@ func (s *cancelScope) locallyCancelled() bool {
 	return false
 }
 func (s *cancelScope) track(key, command, kind string) {
-	target := storage.ScopeTarget{Key: key, Command: command, Kind: kind}
+	target := backend.ScopeTarget{Key: key, Command: command, Kind: kind}
 	for ; s != nil; s = s.parent {
 		if s.cancellable {
 			s.targets = append(s.targets, target)
@@ -92,7 +92,7 @@ func cancelWorkflowScope(ctx *WorkflowContext) {
 	// The count alone cannot distinguish two scopes with different handles.
 	// Preserve compatibility with histories written before targets were saved.
 	if cmd.Recorded != nil && cmd.Recorded.ReservationData != nil {
-		var recorded []storage.ScopeTarget
+		var recorded []backend.ScopeTarget
 		if err = json.Unmarshal(cmd.Recorded.ReservationData, &recorded); err == nil && !slices.Equal(recorded, ctx.scope.targets) {
 			err = &NondeterminismError{Seq: cmd.Seq, Key: cmd.Key, Reason: "scope cancellation targets changed"}
 		}
@@ -106,7 +106,7 @@ func cancelWorkflowScope(ctx *WorkflowContext) {
 			Targets int `json:"targets"`
 		}{len(ctx.scope.targets)})
 		targets, _ := json.Marshal(ctx.scope.targets)
-		_, err = commitObservation(ctx, &storage.ObservationCommit{Seq: cmd.Seq, Record: &storage.HistoryEvent{InstanceID: ctx.InstanceID(), ActivityID: cmd.Key, Seq: cmd.Seq, Command: "cancel_scope", EventType: storage.HistoryScopeCancelled, EventData: data, ReservationData: targets, DataType: "json"}, Cancel: &storage.ScopeCancel{Targets: ctx.scope.targets}})
+		_, err = commitObservation(ctx, &backend.ObservationCommit{Seq: cmd.Seq, Record: &backend.HistoryEvent{InstanceID: ctx.InstanceID(), ActivityID: cmd.Key, Seq: cmd.Seq, Command: "cancel_scope", EventType: backend.HistoryScopeCancelled, EventData: data, ReservationData: targets, DataType: "json"}, Cancel: &backend.ScopeCancel{Targets: ctx.scope.targets}})
 		if err != nil {
 			return
 		}
@@ -161,6 +161,6 @@ func scopeCancellation(ctx *WorkflowContext, scope *cancelScope) (cancelErr, err
 	return cancellation, nil
 }
 
-func scopeCancelledEvent(ctx *WorkflowContext, key, command string, seq int64, kind storage.HistoryEventType) *storage.HistoryEvent {
-	return &storage.HistoryEvent{InstanceID: ctx.InstanceID(), ActivityID: key, Seq: seq, Command: command, EventType: kind, EventData: encodeError(context.Canceled), DataType: "json"}
+func scopeCancelledEvent(ctx *WorkflowContext, key, command string, seq int64, kind backend.HistoryEventType) *backend.HistoryEvent {
+	return &backend.HistoryEvent{InstanceID: ctx.InstanceID(), ActivityID: key, Seq: seq, Command: command, EventType: kind, EventData: encodeError(context.Canceled), DataType: "json"}
 }

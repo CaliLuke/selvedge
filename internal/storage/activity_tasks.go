@@ -11,68 +11,6 @@ import (
 	"github.com/CaliLuke/selvedge/internal/notify"
 )
 
-// ActivityTask is the durable input and current claim for one activity.
-type ActivityTask struct {
-	ID                                                    int64
-	InstanceID, ActivityID                                string
-	Seq                                                   int64
-	ActivityName                                          string
-	InputData                                             []byte
-	Queue                                                 string
-	Options                                               []byte
-	MaxAttempts, Failures                                 int
-	NotBeforeMS                                           int64
-	LastError                                             []byte
-	Status                                                string
-	Attempts                                              int
-	ClaimOwner                                            string
-	ClaimEpoch                                            int64
-	ClaimExpiresMS                                        *int64
-	ScheduleToStartMS, StartToCloseMS, HeartbeatTimeoutMS int64
-	ScheduleDeadlineMS, AttemptDeadlineMS                 *int64
-	ClaimStarted                                          time.Time
-}
-
-// ActivityTimeout is a snapshot candidate for a fenced timeout write.
-type ActivityTimeout struct {
-	Task      *ActivityTask
-	Kind      string
-	Exhausted bool
-}
-
-// TaskFilter restricts claims to registered names and optionally served queues.
-// Nil Queues serves all queues; an empty non-nil slice serves none.
-type TaskFilter struct{ Names, Queues []string }
-
-// TaskClaim identifies one activity attempt independently of the workflow lease.
-type TaskClaim struct {
-	TaskID                        int64
-	InstanceID, ActivityID, Owner string
-	Epoch                         int64
-}
-
-// Claim returns the attempt token stored on this task.
-func (t *ActivityTask) Claim() TaskClaim {
-	return TaskClaim{t.ID, t.InstanceID, t.ActivityID, t.ClaimOwner, t.ClaimEpoch}
-}
-
-// ActivityTaskManager persists and fences durable activity attempts.
-type ActivityTaskManager interface {
-	CancelActivityAtYield(context.Context, *Fence, string, string, string, []byte) (*HistoryEvent, error)
-	ReserveActivity(context.Context, *Fence, int64, string, string, *ActivityTask) (*HistoryEvent, error)
-	// ClaimActivityTasks requires registered names; a nil or empty filter claims nothing.
-	ClaimActivityTasks(context.Context, string, time.Duration, int, TaskFilter) ([]*ActivityTask, error)
-	ClaimActivityTask(context.Context, string, string, string, time.Duration, []string) (*ActivityTask, error)
-	RenewActivityTask(context.Context, TaskClaim, time.Duration, bool) error
-	CompleteActivityTask(context.Context, TaskClaim, HistoryEventType, []byte) error
-	ReleaseActivityTask(context.Context, TaskClaim) error
-	RetryActivityTask(context.Context, TaskClaim, []byte, time.Duration) error
-	NextActivityDue(context.Context, TaskFilter) (time.Duration, bool, error)
-	ListActivityTasks(context.Context, string) ([]*ActivityTask, error)
-	FindActivityTimeouts(context.Context, int) ([]*ActivityTimeout, error)
-	TimeoutActivityTask(context.Context, *ActivityTimeout, []byte) error
-}
-
 type taskStore struct {
 	Storage
 	driver Driver

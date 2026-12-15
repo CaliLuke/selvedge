@@ -3,9 +3,9 @@ package selvedge
 import (
 	"context"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // WorkflowContext provides context for workflow execution.
@@ -109,12 +109,12 @@ func (c *WorkflowContext) Done() <-chan struct{} {
 // WorkflowStorage exposes recorded history for diagnostics. Workflow commands
 // must use the workflow APIs rather than direct database writes.
 type WorkflowStorage interface {
-	GetHistoryEvent(context.Context, string, string) (*storage.HistoryEvent, error)
+	GetHistoryEvent(context.Context, string, string) (*backend.HistoryEvent, error)
 }
 
-type workflowStorageReader struct{ store storage.HistoryManager }
+type workflowStorageReader struct{ store backend.HistoryManager }
 
-func (s workflowStorageReader) GetHistoryEvent(ctx context.Context, instanceID, key string) (*storage.HistoryEvent, error) {
+func (s workflowStorageReader) GetHistoryEvent(ctx context.Context, instanceID, key string) (*backend.HistoryEvent, error) {
 	return s.store.GetHistoryEvent(ctx, instanceID, key)
 }
 

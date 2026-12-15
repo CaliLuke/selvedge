@@ -231,7 +231,7 @@ func testActivityHeartbeatKeepsClaim(t *testing.T, factory replayAppFactory) {
 		require.NoError(t, ctx.Err())
 	}
 	// Cancelling the scope's task must also stop a heartbeating invocation.
-	_, err := h.app.storage.DB().Exec("UPDATE workflow_activity_tasks SET status='cancelled' WHERE instance_id=$1", id)
+	_, err := h.app.Storage().DB().Exec("UPDATE workflow_activity_tasks SET status='cancelled' WHERE instance_id=$1", id)
 	require.NoError(t, err)
 	select {
 	case err := <-done:
@@ -359,7 +359,7 @@ func testPoolWaitDoesNotConsumeExecutionTimeout(t *testing.T, factory replayAppF
 	require.NoError(t, err)
 	_, err = h.app.storage.ReserveActivity(h.app.ctx, &f, 1, "#1", "activity:delay", &storage.ActivityTask{InstanceID: id, ActivityName: "delay", InputData: []byte(`"input"`), Options: recorded, MaxAttempts: 1, StartToCloseMS: 20})
 	require.NoError(t, err)
-	db := h.app.storage.DB()
+	db := h.app.Storage().DB()
 	db.SetMaxOpenConns(1)
 	held, err := db.Conn(h.app.ctx)
 	require.NoError(t, err)

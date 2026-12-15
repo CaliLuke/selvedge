@@ -19,7 +19,7 @@ func TestShutdownLogsOnlyUnexpectedBackgroundErrors(t *testing.T) {
 		for _, failure := range []string{"cancellation", "database", "joined"} {
 			t.Run(fmt.Sprintf("%s/%s", loop, failure), func(t *testing.T) {
 				h := newTypedReplayHarness(t, createTestApp, WithTimerCheckInterval(time.Millisecond))
-				faults := faultstore.New(h.app.storage)
+				faults := faultstore.New(h.app.Storage())
 				h.app.storage = faults
 				faults.Before = func(_ context.Context, _ string) error {
 					h.app.cancel()
@@ -57,7 +57,7 @@ func TestShutdownLogsOnlyUnexpectedBackgroundErrors(t *testing.T) {
 
 func TestLiveContextCancellationErrorStillLogged(t *testing.T) {
 	h := newTypedReplayHarness(t, createTestApp)
-	faults := faultstore.New(h.app.storage)
+	faults := faultstore.New(h.app.Storage())
 	faults.Before = func(context.Context, string) error { return context.Canceled }
 	h.app.storage = faults
 	var logs bytes.Buffer

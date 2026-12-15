@@ -65,3 +65,7 @@ check-fast: ## Check build, formatting, lint, hygiene and maintainability withou
 
 check: ## Run all quality gates, including fresh race tests and package coverage
 	GOLANGCI_LINT="$(GOLANGCI_LINT)" ./scripts/check.sh full
+
+.PHONY: check-surrealdb
+check-surrealdb: ## Build the optional embedded SurrealDB 4 module and run its race tests
+	$(MAKE) -C surrealdb check GOLANGCI_LINT="$(GOLANGCI_LINT)"

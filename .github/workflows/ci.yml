@@ -39,3 +39,20 @@ jobs:
         env:
           SELVEDGE_TEST_POSTGRES_URL: postgres://selvedge:selvedge_test_password@localhost:5432/selvedge_test?sslmode=disable
         run: make check
+
+  surrealdb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: surrealdb/go.mod
+          cache-dependency-path: surrealdb/go.sum
+      - name: Prepare native build and pinned Go tools
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup override set stable
+          make install-tools
+      - name: Check the embedded SurrealDB module
+        run: make check-surrealdb

@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CaliLuke/selvedge/internal/storage"
+	"github.com/CaliLuke/selvedge/backend"
 )
 
 // WithClock sets the wall clock used by Now and timer expiry. A nil clock uses time.Now.
@@ -45,9 +45,9 @@ func Now(ctx *WorkflowContext) (value time.Time, err error) {
 	if err != nil {
 		return time.Time{}, fmt.Errorf("encode workflow time: %w", err)
 	}
-	stored, err := ctx.execCtx.Storage().RecordHistory(ctx.Context(), ctx.execCtx.Fence(), &storage.HistoryEvent{
+	stored, err := ctx.execCtx.Storage().RecordHistory(ctx.Context(), ctx.execCtx.Fence(), &backend.HistoryEvent{
 		InstanceID: ctx.InstanceID(), Seq: cmd.Seq, ActivityID: cmd.Key,
-		Command: "now", EventType: storage.HistoryNowRecorded, EventData: data, DataType: "json",
+		Command: "now", EventType: backend.HistoryNowRecorded, EventData: data, DataType: "json",
 	})
 	if err != nil {
 		return time.Time{}, err
@@ -68,11 +68,11 @@ func workflowTime(ctx *WorkflowContext) time.Time {
 	return value
 }
 
-func nowOutcome(ctx *WorkflowContext, event *storage.HistoryEvent) (time.Time, error) {
+func nowOutcome(ctx *WorkflowContext, event *backend.HistoryEvent) (time.Time, error) {
 	var value time.Time
 	var encoded string
 	var err error
-	if event.EventType != storage.HistoryNowRecorded {
+	if event.EventType != backend.HistoryNowRecorded {
 		err = fmt.Errorf("expected NowRecorded event, got %q", event.EventType)
 	} else if err = json.Unmarshal(event.EventData, &encoded); err == nil {
 		value, err = time.Parse(time.RFC3339Nano, encoded)

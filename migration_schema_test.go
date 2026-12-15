@@ -61,8 +61,8 @@ func testMigrationsApplyCleanAndIdempotent(t *testing.T, factory schemaBackendFa
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(applied) != 1 {
-			t.Fatalf("applied %v, want one schema version", applied)
+		if len(applied) != 2 {
+			t.Fatalf("applied %v, want two schema versions", applied)
 		}
 		before := schemaSnapshot(t, b)
 		applied, err = migrations.ApplyMigrations(ctx, b.db, b.dialect, EmbeddedMigrationsFS())
@@ -117,14 +117,14 @@ func testMigrationsApplyCleanAndIdempotent(t *testing.T, factory schemaBackendFa
 			}
 			total += len(r.applied)
 		}
-		if total != 1 {
-			t.Fatalf("workers applied %d versions, want exactly one", total)
+		if total != 2 {
+			t.Fatalf("workers applied %d versions, want exactly two", total)
 		}
 		var count int
 		if err := b.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&count); err != nil {
 			t.Fatal(err)
 		}
-		if count != 1 {
+		if count != 2 {
 			t.Fatalf("schema_migrations has %d rows", count)
 		}
 	})
@@ -192,8 +192,8 @@ func testMigrationsApplyCleanAndIdempotent(t *testing.T, factory schemaBackendFa
 		if err := b.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM schema_migrations").Scan(&versions); err != nil {
 			t.Fatal(err)
 		}
-		if versions != 2 {
-			t.Fatalf("schema_migrations has %d rows, want initial and probe versions", versions)
+		if versions != 3 {
+			t.Fatalf("schema_migrations has %d rows, want schema and probe versions", versions)
 		}
 		if err := b.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM migration_concurrency_probe WHERE id = 1").Scan(&probes); err != nil {
 			t.Fatal(err)
@@ -274,8 +274,8 @@ func TestSchemaOwnership(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(entries) != 1 {
-				t.Fatalf("want one schema file, got %d", len(entries))
+			if len(entries) != 2 {
+				t.Fatalf("want two schema files, got %d", len(entries))
 			}
 			content, err := fs.ReadFile(EmbeddedMigrationsFS(), dialect+"/"+entries[0].Name())
 			if err != nil {

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/CaliLuke/selvedge/internal/storage"
+	"github.com/CaliLuke/selvedge/backend"
 )
 
 // ReplayDecodeError reports a recorded value that cannot be decoded into the
@@ -24,7 +24,7 @@ func (e *ReplayDecodeError) Error() string {
 
 func (e *ReplayDecodeError) Unwrap() error { return e.Err }
 
-func decodeRecorded[O any](event *storage.HistoryEvent) (O, error) {
+func decodeRecorded[O any](event *backend.HistoryEvent) (O, error) {
 	var value O
 	if err := json.Unmarshal(event.EventData, &value); err != nil {
 		var zero O
@@ -37,8 +37,8 @@ func decodeRecorded[O any](event *storage.HistoryEvent) (O, error) {
 }
 
 // decodeActivityOutcome decodes a future without observing its failure yet.
-func decodeActivityOutcome[O any](event *storage.HistoryEvent) (O, error) {
-	if event.EventType == storage.HistoryActivityFailed || event.EventType == storage.HistoryActivityCancelled {
+func decodeActivityOutcome[O any](event *backend.HistoryEvent) (O, error) {
+	if event.EventType == backend.HistoryActivityFailed || event.EventType == backend.HistoryActivityCancelled {
 		var zero O
 		return zero, decodeRecordedError(event)
 	}
@@ -53,7 +53,7 @@ func failActivityOutcome(ctx *WorkflowContext, err error) {
 }
 
 // decodeRecordedError attaches row identity without making the outcome observed.
-func decodeRecordedError(event *storage.HistoryEvent) error {
+func decodeRecordedError(event *backend.HistoryEvent) error {
 	err := decodeError(event.EventData)
 	var decodeErr *ReplayDecodeError
 	if errors.As(err, &decodeErr) && decodeErr.InstanceID == "" && decodeErr.Key == "" {
@@ -65,7 +65,7 @@ func decodeRecordedError(event *storage.HistoryEvent) error {
 
 // replayRecordedError observes a recorded failure and makes corrupt or panic
 // outcomes sticky, even when workflow code ignores the returned error.
-func replayRecordedError(ctx *WorkflowContext, event *storage.HistoryEvent) error {
+func replayRecordedError(ctx *WorkflowContext, event *backend.HistoryEvent) error {
 	err := decodeRecordedError(event)
 	failActivityOutcome(ctx, err)
 	return err

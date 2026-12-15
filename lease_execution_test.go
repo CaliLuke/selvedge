@@ -23,7 +23,7 @@ func leaseHarness(t *testing.T, factory replayAppFactory) (*typedReplayHarness, 
 	h := newTypedReplayHarness(t, factory, WithLease(time.Second, 200*time.Millisecond, 200*time.Millisecond, 100*time.Millisecond))
 	setStoreClock(t, h, 1000)
 	clk := &testkit.Clock{}
-	fs := faultstore.New(h.app.storage)
+	fs := faultstore.New(h.app.Storage())
 	h.app.engine = replay.NewEngine(fs, h.app.hooks, "worker", errorCodec{})
 	require.NoError(t, h.app.engine.ConfigureLease(replay.LeaseConfig{TTL: time.Second, RenewInterval: 200 * time.Millisecond, Margin: 200 * time.Millisecond, MaxSkew: 100 * time.Millisecond}, func() replay.Clock { return clk }))
 	return h, clk, fs
@@ -344,7 +344,7 @@ func testLeaderLeasePreservesMilliseconds(t *testing.T, factory replayAppFactory
 	require.NoError(t, err)
 	require.False(t, ok)
 	var start, end any
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT locked_at,lock_expires_at FROM system_locks WHERE lock_name='leader'").Scan(&start, &end))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT locked_at,lock_expires_at FROM system_locks WHERE lock_name='leader'").Scan(&start, &end))
 	asTime := func(v any) time.Time {
 		switch v := v.(type) {
 		case time.Time:

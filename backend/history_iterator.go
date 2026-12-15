@@ -1,4 +1,4 @@
-package storage
+package backend
 
 import (
 	"context"
@@ -14,7 +14,7 @@ type HistoryIteratorOptions struct {
 // HistoryIterator provides streaming access to workflow history events.
 // This avoids loading the entire history into memory at once.
 type HistoryIterator struct {
-	storage    Storage
+	storage    HistoryManager
 	ctx        context.Context
 	instanceID string
 	batchSize  int
@@ -26,7 +26,7 @@ type HistoryIterator struct {
 }
 
 // NewHistoryIterator creates a new history iterator.
-func NewHistoryIterator(ctx context.Context, storage Storage, instanceID string, opts *HistoryIteratorOptions) *HistoryIterator {
+func NewHistoryIterator(ctx context.Context, storage HistoryManager, instanceID string, opts *HistoryIteratorOptions) *HistoryIterator {
 	batchSize := 1000
 	if opts != nil && opts.BatchSize > 0 {
 		batchSize = opts.BatchSize

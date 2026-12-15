@@ -40,7 +40,7 @@ func testActivityOptionsResolution(t *testing.T, factory replayAppFactory) {
 			require.Error(t, h.RunOnce(id))
 			require.Zero(t, taskCount(t, h, id))
 			var n int
-			require.NoError(t, h.app.storage.DB().QueryRow("SELECT count(*) FROM workflow_history WHERE instance_id=$1 AND command LIKE 'activity:%'", id).Scan(&n))
+			require.NoError(t, h.app.Storage().DB().QueryRow("SELECT count(*) FROM workflow_history WHERE instance_id=$1 AND command LIKE 'activity:%'", id).Scan(&n))
 			require.Zero(t, n)
 		})
 	}

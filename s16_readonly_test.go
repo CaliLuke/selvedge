@@ -71,7 +71,7 @@ func s16TestReplayHarnessWritesNothing(t *testing.T, factory replayAppFactory) {
 			before := s14Dump(t, fs)
 			statementsAtSnapshot, callsAtSnapshot := -1, -1
 			fs.After = func(_ context.Context, method string) error {
-				if method == "ReadSnapshot" {
+				if method == "OpenReplay" {
 					statementsAtSnapshot = len(fs.Statements())
 					callsAtSnapshot = len(fs.Calls())
 				}
@@ -79,8 +79,10 @@ func s16TestReplayHarnessWritesNothing(t *testing.T, factory replayAppFactory) {
 			}
 			require.NoError(t, ReplayInstance(context.Background(), h.app, id))
 			require.GreaterOrEqual(t, statementsAtSnapshot, 0)
-			require.Len(t, fs.Statements(), statementsAtSnapshot)
-			require.Len(t, fs.Calls(), callsAtSnapshot)
+			assertSnapshotReads(t, fs, statementsAtSnapshot)
+			for _, method := range fs.Calls()[callsAtSnapshot:] {
+				require.Contains(t, []string{"HistoryBatch", "HistoryReservations", "ReplayPage", "ReplaySignalStats", "ReplaySignals", "ReplayKey"}, method)
+			}
 			history, err := ExportHistory(h.app.ctx, h.app, id)
 			require.NoError(t, err)
 			data, err := json.Marshal(history)
@@ -123,7 +125,7 @@ func s16TestReplayInstanceFromDatabase(t *testing.T, factory replayAppFactory) {
 				reached, release := make(chan struct{}), make(chan struct{})
 				var paused atomic.Bool
 				storage.WithTestStatementObserver(func(query string, _ []any) {
-					if strings.Contains(query, "FROM workflow_history") && paused.CompareAndSwap(false, true) {
+					if strings.Contains(query, "FROM workflow_signals") && paused.CompareAndSwap(false, true) {
 						close(reached)
 						<-release
 					}
@@ -137,7 +139,7 @@ func s16TestReplayInstanceFromDatabase(t *testing.T, factory replayAppFactory) {
 				select {
 				case <-reached:
 				case <-time.After(5 * time.Second):
-					t.Fatal("snapshot history read not reached")
+					t.Fatal("snapshot signal page not reached")
 				}
 				runErr := h.RunOnce(id)
 				close(release)
@@ -152,7 +154,7 @@ func s16TestReplayInstanceFromDatabase(t *testing.T, factory replayAppFactory) {
 			case "after_snapshot":
 				fired := false
 				fs.After = func(ctx context.Context, method string) error {
-					if method == "ReadSnapshot" && !fired {
+					if method == "OpenReplay" && !fired {
 						fired = true
 						_, err := fs.Storage.AppendSignal(ctx, id, "ch", []byte(`"value"`))
 						return err

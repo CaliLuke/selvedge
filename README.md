@@ -3,6 +3,8 @@
 Selvedge is a Go library for background work that needs to survive crashes and
 restarts. It runs inside your application and saves progress in SQLite or
 PostgreSQL, so a worker can resume unfinished work after a restart.
+An optional [embedded SurrealDB 4 module](surrealdb/README.md) uses the same
+[public persistence contract](docs/backends.md).
 
 Use it for jobs with several steps, such as processing uploads or calling
 external APIs with retries. Workflows can also wait for user approval. Workflows can wait for signals

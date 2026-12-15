@@ -17,7 +17,7 @@ type ActivityTaskInfo struct {
 
 // ListActivityTasks returns the instance's activities in reservation order.
 func ListActivityTasks(ctx context.Context, app *App, id string) ([]ActivityTaskInfo, error) {
-	s := app.Storage()
+	s := app.Backend()
 	if app.closed.Load() || s == nil {
 		return nil, ErrAppNotStarted
 	}

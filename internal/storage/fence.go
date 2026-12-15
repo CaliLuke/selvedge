@@ -3,21 +3,17 @@ package storage
 import (
 	"context"
 	"errors"
+
+	"github.com/CaliLuke/selvedge/backend"
 )
 
-type fenceKey struct{}
-
-// ContextWithFence carries the execution token for status and subscription writes.
-func ContextWithFence(ctx context.Context, f Fence) context.Context {
-	return context.WithValue(ctx, fenceKey{}, f)
-}
-func contextFence(ctx context.Context, id string) *Fence {
-	f, ok := ctx.Value(fenceKey{}).(Fence)
-	if !ok || f.InstanceID != id {
-		return &Fence{}
-	}
-	return &f
-}
+var (
+	ContextWithFence          = backend.ContextWithFence
+	ContextWithCommitCheck    = backend.ContextWithCommitCheck
+	ContextWithFenceRejection = backend.ContextWithFenceRejection
+	contextFence              = backend.ContextFence
+	rejectFence               = backend.RejectFence
+)
 
 type fenceStore struct{ TransactionManager }
 
@@ -26,16 +22,12 @@ type fenceStore struct{ TransactionManager }
 func (s fenceStore) withFence(ctx context.Context, f *Fence, fn func(Executor) error, preLock ...string) (err error) {
 	defer func() {
 		if errors.Is(err, ErrFenced) {
-			if reject, ok := ctx.Value(fenceRejectionKey{}).(func(error)); ok {
-				reject(err)
-			}
+			_ = backend.RejectFence(ctx)
 		}
 	}()
 	if f != nil {
-		if check, ok := ctx.Value(commitCheckKey{}).(func() error); ok {
-			if err := check(); err != nil {
-				return err
-			}
+		if err := backend.CheckCommit(ctx); err != nil {
+			return err
 		}
 	}
 	own := !s.InTransaction(ctx)
@@ -75,25 +67,4 @@ func (s fenceStore) withFence(ctx context.Context, f *Fence, fn func(Executor) e
 		return s.CommitTransaction(ctx)
 	}
 	return nil
-}
-
-type commitCheckKey struct{}
-
-// ContextWithCommitCheck checks the holder's monotonic belief before guarded commits.
-func ContextWithCommitCheck(ctx context.Context, check func() error) context.Context {
-	return context.WithValue(ctx, commitCheckKey{}, check)
-}
-
-type fenceRejectionKey struct{}
-
-// ContextWithFenceRejection makes rejected commits fatal to their execution.
-func ContextWithFenceRejection(ctx context.Context, reject func(error)) context.Context {
-	return context.WithValue(ctx, fenceRejectionKey{}, reject)
-}
-
-func rejectFence(ctx context.Context) error {
-	if reject, ok := ctx.Value(fenceRejectionKey{}).(func(error)); ok {
-		reject(ErrFenced)
-	}
-	return ErrFenced
 }

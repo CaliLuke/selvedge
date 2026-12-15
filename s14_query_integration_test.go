@@ -92,7 +92,7 @@ func TestPostgresQueryFactoryResetsNewTables(t *testing.T) {
 	var migrations int
 	t.Run("populate", func(t *testing.T) {
 		h, _ := s14Harness(t, factory)
-		db := h.app.storage.DB()
+		db := h.app.Storage().DB()
 		require.NoError(t, db.QueryRow(`SELECT current_schema()`).Scan(&schema))
 		require.NoError(t, db.QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&migrations))
 		require.Positive(t, migrations)
@@ -103,7 +103,7 @@ func TestPostgresQueryFactoryResetsNewTables(t *testing.T) {
 	})
 	t.Run("reuse", func(t *testing.T) {
 		h, _ := s14Harness(t, factory)
-		db := h.app.storage.DB()
+		db := h.app.Storage().DB()
 		var reused string
 		var rows, retainedMigrations int
 		require.NoError(t, db.QueryRow(`SELECT current_schema()`).Scan(&reused))

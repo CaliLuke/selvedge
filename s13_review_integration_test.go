@@ -58,7 +58,7 @@ func TestWaitWorkflowClosedNotifyHandler_Postgres(t *testing.T) {
 	// Hold the table until Wait's SELECT is visible as blocked, then wait for
 	// that query to finish. This proves it read running before we close, even
 	// if the goroutine has not yet reached select. No timing sleep is needed.
-	tx, err := worker.storage.DB().BeginTx(ctx, nil)
+	tx, err := worker.Storage().DB().BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	_, err = tx.ExecContext(ctx, "LOCK TABLE workflow_instances IN ACCESS EXCLUSIVE MODE")
@@ -72,11 +72,11 @@ func TestWaitWorkflowClosedNotifyHandler_Postgres(t *testing.T) {
 		result, err := WaitWorkflow[string](ctx, client, id)
 		done <- outcome{result, err}
 	}()
-	pid := s13BlockedWaitPID(t, ctx, worker.storage.DB())
+	pid := s13BlockedWaitPID(t, ctx, worker.Storage().DB())
 	require.NoError(t, tx.Commit())
 	require.Eventually(t, func() bool {
 		var finished bool
-		err := worker.storage.DB().QueryRowContext(ctx, `SELECT state = 'idle' OR query NOT LIKE '%FROM workflow_instances WHERE instance_id = $1%'
+		err := worker.Storage().DB().QueryRowContext(ctx, `SELECT state = 'idle' OR query NOT LIKE '%FROM workflow_instances WHERE instance_id = $1%'
 			FROM pg_stat_activity WHERE pid = $1`, pid).Scan(&finished)
 		return err == nil && finished
 	}, 3*time.Second, time.Millisecond, "Wait's first SELECT must finish before the close")

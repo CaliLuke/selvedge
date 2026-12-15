@@ -90,7 +90,7 @@ func producerSeparateWorker(t *testing.T, factory replayAppFactory) {
 	require.NoError(t, err)
 	require.Equal(t, string(StatusRunning), result.Status)
 	var locks int
-	require.NoError(t, p.app.storage.DB().QueryRowContext(ctx, "SELECT count(*) FROM system_locks").Scan(&locks))
+	require.NoError(t, p.app.Storage().DB().QueryRowContext(ctx, "SELECT count(*) FROM system_locks").Scan(&locks))
 	require.Zero(t, locks)
 	require.Nil(t, p.app.engine)
 	require.Nil(t, p.app.notifyListener)
@@ -119,7 +119,7 @@ func TestProducerUncertainSubmission(t *testing.T) { producerUncertainSubmission
 func producerUncertainSubmission(t *testing.T, factory replayAppFactory) {
 	p, _ := producerPair(t, factory)
 	lost := errors.New("lost acknowledgement")
-	faults := faultstore.New(p.app.storage)
+	faults := faultstore.New(p.app.Storage())
 	faults.After = func(_ context.Context, method string) error {
 		if method == "CreateInstance" {
 			return lost
@@ -188,7 +188,7 @@ func TestProducerShutdownDrainsOperations(t *testing.T) {
 }
 func producerShutdownDrainsOperations(t *testing.T, factory replayAppFactory) {
 	p, _ := producerPair(t, factory)
-	store := &producerCloseStore{Storage: p.app.storage, closed: make(chan struct{})}
+	store := &producerCloseStore{Storage: p.app.Storage(), closed: make(chan struct{})}
 	p.app.storage = store
 	input := producerBlockingInput{entered: make(chan struct{}), release: make(chan struct{})}
 	var release sync.Once

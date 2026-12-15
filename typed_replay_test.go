@@ -149,7 +149,7 @@ func testReplayDecodeErrorFailsRun(t *testing.T, factory replayAppFactory) {
 			var values []int64
 			instanceID := addTypedReplayWorkflow(t, h, activity, &values)
 			require.NoError(t, h.RunOnce(instanceID))
-			_, err := h.app.storage.DB().ExecContext(h.app.ctx, tc.query)
+			_, err := h.app.Storage().DB().ExecContext(h.app.ctx, tc.query)
 			require.NoError(t, err)
 			h.forceFire(t, instanceID)
 			err = h.RunOnce(instanceID)
@@ -264,7 +264,7 @@ func workflowContextWithRecordedHistory(t *testing.T, history map[string]any, ru
 			eventType = storage.HistoryActivityFailed
 			payload = encodeError(failure)
 		}
-		_, err = fixtureRecord(h.app.ctx, h.app.storage, &storage.HistoryEvent{Seq: int64(i + 1), InstanceID: instanceID, ActivityID: fmt.Sprintf("#%d", i+1), Command: fixtureCommand(key), EventType: eventType, EventData: payload, DataType: "json"})
+		_, err = fixtureRecord(h.app.ctx, h.app.Storage(), &storage.HistoryEvent{Seq: int64(i + 1), InstanceID: instanceID, ActivityID: fmt.Sprintf("#%d", i+1), Command: fixtureCommand(key), EventType: eventType, EventData: payload, DataType: "json"})
 		require.NoError(t, err)
 	}
 	require.NoError(t, h.app.engine.Run(h.app.ctx, instanceID, func(ec *replay.ExecutionContext) (any, error) {

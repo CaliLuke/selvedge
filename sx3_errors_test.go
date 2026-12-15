@@ -92,7 +92,7 @@ func testCorruptSignalCancellationEnvelopeFailsDurably(t *testing.T, factory rep
 		return "caught", nil
 	})
 	id := seedErrorWorkflow(t, h, w)
-	requireRecordedHistory(t, h.app.storage, h.app.ctx, &storage.HistoryEvent{InstanceID: id, ActivityID: "#1", Seq: 1, Command: "receive:inbox", EventType: storage.HistorySignalCancelled, EventData: []byte(`{"v":1,"kind":"application","cause":4}`), DataType: "json"})
+	requireRecordedHistory(t, h.app.Storage(), h.app.ctx, &storage.HistoryEvent{InstanceID: id, ActivityID: "#1", Seq: 1, Command: "receive:inbox", EventType: storage.HistorySignalCancelled, EventData: []byte(`{"v":1,"kind":"application","cause":4}`), DataType: "json"})
 	var live *ReplayDecodeError
 	require.ErrorAs(t, h.RunOnce(id), &live)
 	result, err := GetWorkflowResult[string](h.app.ctx, h.app, id)

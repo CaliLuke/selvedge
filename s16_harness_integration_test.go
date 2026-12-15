@@ -34,3 +34,5 @@ func TestPostgresHistoryExportPreservesMissingValues(t *testing.T) {
 func TestPostgresHistoryExportRetainsEventFields(t *testing.T) {
 	s16TestHistoryExportRetainsEventFields(t, createTestAppWithPostgres)
 }
+
+func TestPostgresSnapshotStreaming(t *testing.T) { testSnapshotStreaming(t, createTestAppWithPostgres) }

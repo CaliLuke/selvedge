@@ -9,60 +9,6 @@ import (
 	"time"
 )
 
-var (
-	ErrInvalidSignalChannel = errors.New("signal channel must contain 1 to 255 bytes")
-	ErrSignalNotAvailable   = errors.New("signal is absent, consumed, or belongs to another instance or channel")
-)
-
-// Status errors retain identity across the storage and public APIs.
-var (
-	ErrWorkflowAlreadyCompleted = errors.New("workflow already completed")
-	ErrWorkflowAlreadyFailed    = errors.New("workflow already failed")
-	ErrWorkflowAlreadyCancelled = errors.New("workflow already cancelled")
-)
-
-// InstanceClosedError reports the status that prevented signal ingress.
-type InstanceClosedError struct {
-	InstanceID string
-	Status     WorkflowStatus
-}
-
-func (e *InstanceClosedError) Error() string {
-	return fmt.Sprintf("workflow instance %q is closed (status %s)", e.InstanceID, e.Status)
-}
-
-func (e *InstanceClosedError) Unwrap() error { return ErrInstanceClosed }
-
-// Is also matches the sentinel for this terminal status.
-func (e *InstanceClosedError) Is(target error) bool {
-	switch e.Status {
-	case StatusCompleted:
-		return target == ErrWorkflowAlreadyCompleted
-	case StatusFailed:
-		return target == ErrWorkflowAlreadyFailed
-	case StatusCancelled:
-		return target == ErrWorkflowAlreadyCancelled
-	}
-	return false
-}
-
-// Signal is one durable inbox entry. An empty ConsumedKey denotes a pending entry.
-type Signal struct {
-	ID                        int64
-	InstanceID, Channel       string
-	Payload                   []byte
-	SentAt                    time.Time
-	ConsumedKey               string
-	DeliveredSeq, ConsumedSeq int64
-}
-
-// SignalManager persists and consumes the per-instance signal inbox.
-type SignalManager interface {
-	AppendSignal(ctx context.Context, instanceID, channel string, payload []byte) (int64, error)
-	// NextSignal returns nil, nil when this channel has no unconsumed signal.
-	NextSignal(ctx context.Context, instanceID, channel string) (*Signal, error)
-}
-
 // Both dialects support numbered parameters and RETURNING. Only ingress locking
 // differs: PostgreSQL locks the instance before checking status; SQLite's insert
 // takes the writer lock before reading status.

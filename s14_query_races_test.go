@@ -34,7 +34,7 @@ func s14TestPendingAndReceiveAsyncAgreeQuery(t *testing.T, factory replayAppFact
 			if race == "after_snapshot" {
 				fired := false
 				fs.After = func(ctx context.Context, method string) error {
-					if method == "ReadSnapshot" && !fired {
+					if method == "OpenReplay" && !fired {
 						fired = true
 						_, err := fs.Storage.AppendSignal(ctx, id, "ch", []byte(`1`))
 						return err

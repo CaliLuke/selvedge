@@ -7,52 +7,6 @@ import (
 	"errors"
 )
 
-type SignalRef struct {
-	ID      int64
-	Channel string
-}
-type SignalPosition struct {
-	ID                        int64
-	Channel                   string
-	DeliveredSeq, ConsumedSeq int64
-}
-type DeliveryBatch struct {
-	HistoryKeys []string
-	Signals     []SignalRef
-}
-type HistoryFill struct {
-	Key, Command string
-	EventType    HistoryEventType
-	EventData    []byte
-}
-type SignalConsume struct {
-	ID                     int64
-	Channel                string
-	RequireDeliveredBefore int64
-}
-type TimerRetire struct{ Key string }
-type ObservationCommit struct {
-	Cancel     *ScopeCancel
-	Seq        int64
-	Batch      *DeliveryBatch
-	DeliverAll bool
-	Record     *HistoryEvent
-	Fill       *HistoryFill
-	Consume    *SignalConsume
-	Retire     *TimerRetire
-}
-type ObservationResult struct {
-	Stored    *HistoryEvent
-	Delivered DeliveryBatch
-}
-type DeliveryManager interface {
-	ArrivedUndelivered(context.Context, string) (*DeliveryBatch, error)
-	DeliveredSignals(context.Context, string) ([]SignalPosition, error)
-	CommitObservation(context.Context, *Fence, *ObservationCommit) (*ObservationResult, error)
-}
-
-var ErrDeliveryConflict = errors.New("delivery candidate is absent or already delivered")
-
 func readDelivery(ctx context.Context, conn Executor, id, condition string, args ...any) (*DeliveryBatch, error) {
 	b := &DeliveryBatch{}
 	params := append([]any{id}, args...)

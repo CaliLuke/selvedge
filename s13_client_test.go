@@ -55,7 +55,7 @@ func s13StartRejected(t *testing.T, factory replayAppFactory) {
 	for _, kind := range []string{"never_started", "empty", "long", "encode", "cancelled", "generic"} {
 		t.Run(kind, func(t *testing.T) {
 			h := newTypedReplayHarness(t, factory)
-			fs := faultstore.New(h.app.storage)
+			fs := faultstore.New(h.app.Storage())
 			h.app.storage = fs
 			app, name, input := h.app, "s13_reject", any("input")
 			ctx := context.Background()
@@ -128,7 +128,7 @@ func s13DuplicateConcurrent(t *testing.T, factory replayAppFactory) {
 	}
 	require.EqualValues(t, 1, successes.Load())
 	var count int
-	require.NoError(t, client.storage.DB().QueryRow("SELECT count(*) FROM workflow_instances WHERE instance_id='same'").Scan(&count))
+	require.NoError(t, client.Storage().DB().QueryRow("SELECT count(*) FROM workflow_instances WHERE instance_id='same'").Scan(&count))
 	require.Equal(t, 1, count)
 }
 
@@ -177,7 +177,7 @@ func s13LostAck(t *testing.T, factory replayAppFactory) {
 	h := newTypedReplayHarness(t, factory)
 	calls := 0
 	RegisterWorkflow(h.app, DefineWorkflow("s13_once", func(*WorkflowContext, string) (string, error) { calls++; return "once", nil }))
-	fs := faultstore.New(h.app.storage)
+	fs := faultstore.New(h.app.Storage())
 	h.app.storage = fs
 	lost := errors.New("lost start acknowledgment")
 	fs.After = func(_ context.Context, method string) error {
@@ -262,7 +262,7 @@ func TestSignalPayloadEncodeFailureRejected(t *testing.T) { s13SignalEncode(t, c
 func s13SignalEncode(t *testing.T, factory replayAppFactory) {
 	h := newTypedReplayHarness(t, factory)
 	require.NoError(t, h.app.storage.CreateInstance(h.app.ctx, &storage.WorkflowInstance{InstanceID: "encode", WorkflowName: "s13_encode", Status: storage.StatusRunning, InputData: []byte(`null`)}))
-	_, err := h.app.storage.DB().Exec("UPDATE workflow_instances SET runnable=FALSE WHERE instance_id='encode'")
+	_, err := h.app.Storage().DB().Exec("UPDATE workflow_instances SET runnable=FALSE WHERE instance_id='encode'")
 	require.NoError(t, err)
 	err = h.app.Signal(h.app.ctx, "encode", "go", make(chan int))
 	require.ErrorIs(t, err, ErrInvalidSignalPayload)
@@ -270,7 +270,7 @@ func s13SignalEncode(t *testing.T, factory replayAppFactory) {
 	require.NoError(t, err)
 	require.False(t, instance.Runnable)
 	var count int
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT count(*) FROM workflow_signals").Scan(&count))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT count(*) FROM workflow_signals").Scan(&count))
 	require.Zero(t, count)
 }
 

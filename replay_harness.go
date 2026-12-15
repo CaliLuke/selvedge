@@ -2,7 +2,6 @@ package selvedge
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,12 +11,12 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // FindInstancesOptions filters and pages instances for App.FindInstancesWithOptions.
-type FindInstancesOptions = storage.ListInstancesOptions
+type FindInstancesOptions = backend.ListInstancesOptions
 
 // RecordedHistory is a portable snapshot of the inputs needed to replay one instance.
 type RecordedHistory struct {
@@ -102,37 +101,6 @@ func (e *ReplayError) Unwrap() []error {
 	return causes
 }
 
-// ExportHistory reads one consistent snapshot from an initialized App.
-func ExportHistory(ctx context.Context, app *App, id string) (*RecordedHistory, error) {
-	store := app.Storage()
-	if app.closed.Load() || store == nil {
-		return nil, ErrAppNotStarted
-	}
-	snapshot, err := store.ReadSnapshot(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if snapshot == nil {
-		return nil, &WorkflowNotFoundError{InstanceID: id}
-	}
-	inst := snapshot.Instance
-	history := &RecordedHistory{Format: historyFormat, Instance: RecordedInstance{InstanceID: inst.InstanceID, WorkflowName: inst.WorkflowName, Status: inst.Status, Input: slices.Clone(inst.InputData), Output: slices.Clone(inst.OutputData), CancelRequested: snapshot.CancelRequested, CancelReason: inst.CancelReason, ParentInstanceID: inst.ParentInstanceID, ParentKey: inst.ParentKey}, Events: make([]RecordedEvent, 0, len(snapshot.History)), Signals: make([]RecordedSignal, 0, len(snapshot.Signals))}
-	for _, row := range snapshot.History {
-		history.Events = append(history.Events, RecordedEvent{Seq: row.Seq, Key: row.ActivityID, Command: row.Command, EventType: string(row.EventType), Data: slices.Clone(row.EventData), DataType: row.DataType, Binary: slices.Clone(row.EventDataBinary), Reservation: slices.Clone(row.ReservationData), DeliveredSeq: row.DeliveredSeq})
-	}
-	for _, signal := range snapshot.Signals {
-		history.Signals = append(history.Signals, RecordedSignal{signal.ID, signal.Channel, signal.DeliveredSeq, signal.ConsumedSeq})
-	}
-	slices.SortFunc(history.Events, func(a, b RecordedEvent) int {
-		if order := cmp.Compare(a.Seq, b.Seq); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.Key, b.Key)
-	})
-	slices.SortFunc(history.Signals, func(a, b RecordedSignal) int { return cmp.Compare(a.ID, b.ID) })
-	return history, nil
-}
-
 // ParseHistory strictly decodes the portable Selvedge history format.
 func ParseHistory(data []byte) (*RecordedHistory, error) {
 	// Read the discriminator before applying the supported version's field schema.
@@ -158,7 +126,7 @@ func ParseHistory(data []byte) (*RecordedHistory, error) {
 		}
 		return nil, errors.New("history contains trailing JSON")
 	}
-	if err := validateHistory(&history); err != nil {
+	if _, err := indexRecording(&history); err != nil {
 		return nil, err
 	}
 	return &history, nil
@@ -166,97 +134,82 @@ func ParseHistory(data []byte) (*RecordedHistory, error) {
 
 // ReplayHistory checks registered code against a history without live storage or activities.
 func ReplayHistory(ctx context.Context, app *App, history *RecordedHistory) error {
-	if err := validateHistory(history); err != nil {
-		return err
-	}
-	app.workflowRunnersMu.RLock()
-	runner, registered := app.workflowRunners[history.Instance.WorkflowName]
-	app.workflowRunnersMu.RUnlock()
-	if !registered {
-		return &WorkflowNotRegisteredError{WorkflowName: history.Instance.WorkflowName}
-	}
-	execution, divergence := new(replay.Engine).Replay(ctx, history.Instance.InstanceID, runner, historySnapshot(history), replay.VerifyPurpose)
-	var workflowErr error
-	if execution != nil {
-		defer execution.Close()
-		workflowErr = execution.WorkflowErr
-		if divergence == nil && history.Instance.Status != StatusRunning {
-			if execution.Stopped {
-				divergence = &NondeterminismError{Seq: execution.Position, Reason: "replay needs input not in the recorded history"}
-			} else {
-				divergence = checkReplayOutcome(history, execution.Result, workflowErr)
-			}
-		}
-	}
-	if divergence != nil {
-		return &ReplayError{InstanceID: history.Instance.InstanceID, Divergence: divergence, WorkflowErr: workflowErr}
-	}
-	return nil
-}
-
-// ReplayInstance exports one instance and checks it against the App's registered workflow.
-func ReplayInstance(ctx context.Context, app *App, id string) error {
-	history, err := ExportHistory(ctx, app, id)
+	source, err := indexRecording(history)
 	if err != nil {
 		return err
 	}
-	return ReplayHistory(ctx, app, history)
+	snapshot, err := replay.OpenSnapshot(ctx, source, history.Instance.InstanceID)
+	if err != nil {
+		return err
+	}
+	return verifySnapshot(ctx, app, snapshot)
+}
+
+// ReplayInstance checks the registered code against one frozen instance.
+// Payloads are read as commands are reached, without a portable export.
+func ReplayInstance(ctx context.Context, app *App, id string) error {
+	snapshot, err := openSnapshot(ctx, app, id)
+	if err != nil {
+		return err
+	}
+	if err := validateRecordedInstance(recordedInstance(snapshot)); err != nil {
+		return err
+	}
+	return verifySnapshot(ctx, app, snapshot)
+}
+
+func verifySnapshot(ctx context.Context, app *App, s *replay.Snapshot) error {
+	inst := recordedInstance(s)
+	app.workflowRunnersMu.RLock()
+	runner, registered := app.workflowRunners[inst.WorkflowName]
+	app.workflowRunnersMu.RUnlock()
+	if !registered {
+		return &WorkflowNotRegisteredError{WorkflowName: inst.WorkflowName}
+	}
+	execution, divergence := new(replay.Engine).Replay(ctx, inst.InstanceID, runner, s, replay.VerifyPurpose)
+	if execution == nil {
+		return divergence
+	}
+	defer execution.Close()
+	workflowErr := execution.WorkflowErr
+	if divergence == nil && inst.Status != StatusRunning {
+		if execution.Stopped {
+			divergence = &NondeterminismError{Seq: execution.Position, Reason: "replay needs input not in the recorded history"}
+		} else {
+			if inst.Status == StatusFailed || inst.Status == StatusCancelled {
+				failed, err := s.Failure(ctx)
+				if err != nil {
+					return err
+				}
+				if failed != nil {
+					inst.Output = failed.EventData
+				}
+			}
+			divergence = checkReplayOutcome(inst, execution.Result, workflowErr)
+		}
+	}
+	if divergence != nil {
+		return &ReplayError{InstanceID: inst.InstanceID, Divergence: divergence, WorkflowErr: workflowErr}
+	}
+	return nil
 }
 
 const historyFormat = "selvedge.history/v1"
 
-func validateHistory(history *RecordedHistory) error {
-	if history == nil || history.Format != historyFormat {
-		return ErrUnsupportedHistoryFormat
-	}
-	if history.Instance.InstanceID == "" || history.Instance.WorkflowName == "" {
+func validateRecordedInstance(inst RecordedInstance) error {
+	if inst.InstanceID == "" || inst.WorkflowName == "" {
 		return errors.New("history requires instance and workflow names")
 	}
-	switch history.Instance.Status {
+	switch inst.Status {
 	case StatusRunning, StatusCompleted, StatusFailed, StatusCancelled:
 	default:
-		return fmt.Errorf("invalid recorded workflow status %q", history.Instance.Status)
+		return fmt.Errorf("invalid recorded workflow status %q", inst.Status)
 	}
-	// Replay indexes commands by both position and key. Reject collisions before
-	// building those indexes, otherwise one entry silently hides another.
-	keys := make(map[string]struct{}, len(history.Events))
-	positions := make(map[int64]struct{}, len(history.Events))
-	for i := range history.Events {
-		event := &history.Events[i]
-		if _, duplicate := keys[event.Key]; duplicate {
-			return fmt.Errorf("duplicate recorded history key %q", event.Key)
-		}
-		keys[event.Key] = struct{}{}
-		if event.Seq > 0 {
-			if _, duplicate := positions[event.Seq]; duplicate {
-				return fmt.Errorf("duplicate recorded command position %d", event.Seq)
-			}
-			positions[event.Seq] = struct{}{}
-		}
-	}
-	signals := make(map[int64]struct{}, len(history.Signals))
-	for _, signal := range history.Signals {
-		if _, duplicate := signals[signal.ID]; duplicate {
-			return fmt.Errorf("duplicate recorded signal ID %d", signal.ID)
-		}
-		signals[signal.ID] = struct{}{}
-	}
+
 	return nil
 }
-func historySnapshot(h *RecordedHistory) *storage.InstanceSnapshot {
-	inst := h.Instance
-	snapshot := &storage.InstanceSnapshot{Instance: &storage.WorkflowInstance{InstanceID: inst.InstanceID, WorkflowName: inst.WorkflowName, Status: inst.Status, InputData: slices.Clone(inst.Input), OutputData: slices.Clone(inst.Output), CancelReason: inst.CancelReason, ParentInstanceID: inst.ParentInstanceID, ParentKey: inst.ParentKey}, CancelRequested: inst.CancelRequested}
-	for i := range h.Events {
-		row := &h.Events[i]
-		snapshot.History = append(snapshot.History, &storage.HistoryEvent{ID: int64(i + 1), InstanceID: inst.InstanceID, ActivityID: row.Key, Seq: row.Seq, Command: row.Command, EventType: storage.HistoryEventType(row.EventType), EventData: slices.Clone(row.Data), EventDataBinary: slices.Clone(row.Binary), DataType: row.DataType, ReservationData: slices.Clone(row.Reservation), DeliveredSeq: row.DeliveredSeq})
-	}
-	for _, signal := range h.Signals {
-		snapshot.Signals = append(snapshot.Signals, storage.SignalPosition{ID: signal.ID, Channel: signal.Channel, DeliveredSeq: signal.DeliveredSeq, ConsumedSeq: signal.ConsumedSeq})
-	}
-	return snapshot
-}
 
-func checkReplayOutcome(history *RecordedHistory, result any, workflowErr error) error {
+func checkReplayOutcome(inst RecordedInstance, result any, workflowErr error) error {
 	status := StatusCompleted
 	var data json.RawMessage
 	if workflowErr == nil {
@@ -269,40 +222,26 @@ func checkReplayOutcome(history *RecordedHistory, result any, workflowErr error)
 	}
 	if workflowErr != nil {
 		status = StatusFailed
-		if errors.Is(workflowErr, context.Canceled) && history.Instance.CancelRequested {
+		if errors.Is(workflowErr, context.Canceled) && inst.CancelRequested {
 			status = StatusCancelled
 		}
 		data = encodeError(workflowErr)
 	}
-	recorded := history.Instance.Output
+	recorded := inst.Output
 	matched := false
-	switch history.Instance.Status {
+	switch inst.Status {
 	case StatusCompleted:
 		matched = status == StatusCompleted && replayJSONEqual(recorded, data)
 	case StatusFailed:
-		for i := range history.Events {
-			event := &history.Events[i]
-			if event.Key == "$workflow_failed" {
-				recorded = event.Data
-				break
-			}
-		}
 		var original, replayed errorEnvelope
 		matched = status == StatusFailed && json.Unmarshal(recorded, &original) == nil && json.Unmarshal(data, &replayed) == nil && original.Kind == replayed.Kind && original.Message == replayed.Message
 	case StatusCancelled:
 		matched = status == StatusCancelled
-		for i := range history.Events {
-			event := &history.Events[i]
-			if event.Key == "$workflow_failed" {
-				recorded = event.Data
-				break
-			}
-		}
 	}
 	if matched {
 		return nil
 	}
-	return &ReplayOutcomeError{InstanceID: history.Instance.InstanceID, RecordedStatus: history.Instance.Status, ReplayedStatus: status, Recorded: slices.Clone(recorded), Replayed: slices.Clone(data)}
+	return &ReplayOutcomeError{InstanceID: inst.InstanceID, RecordedStatus: inst.Status, ReplayedStatus: status, Recorded: slices.Clone(recorded), Replayed: slices.Clone(data)}
 }
 func replayJSONEqual(a, b []byte) bool {
 	if !json.Valid(a) || !json.Valid(b) {

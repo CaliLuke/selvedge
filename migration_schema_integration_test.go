@@ -47,3 +47,7 @@ func TestMigrationsRollbackOnError_Postgres(t *testing.T) {
 func TestMigrationsSQLLiterals_Postgres(t *testing.T) {
 	testMigrationsSQLLiterals(t, postgresSchemaBackend)
 }
+
+func TestReplayRevisionUpgradePostgres(t *testing.T) {
+	testReplayRevisionUpgrade(t, postgresSchemaBackend)
+}

@@ -74,7 +74,7 @@ func s14TestQueryExecutionBoundaries(t *testing.T, factory replayAppFactory) {
 	})
 	// Every unlisted method must hand off without returning into workflow code.
 	served := map[string]bool{"GetInstance": true, "IsCancelRequested": true, "GetHistoryEvent": true, "GetHistoryPaginated": true, "DeliveredSignals": true, "ReserveTimer": true, "ReserveHistory": true, "ReserveActivity": true}
-	iface := reflect.TypeFor[storage.Storage]()
+	iface := reflect.TypeFor[storage.Store]()
 	for i := 0; i < iface.NumMethod(); i++ {
 		method := iface.Method(i)
 		if served[method.Name] {
@@ -117,11 +117,11 @@ func s14TestQueryPreservesReplayFailure(t *testing.T, factory replayAppFactory) 
 	require.True(t, ok)
 	_, err = h.app.storage.ReserveHistory(context.Background(), &f, id, "#1", "sleep", 1)
 	require.NoError(t, err)
-	before := s14Dump(t, h.app.storage)
+	before := s14Dump(t, h.app.Storage())
 	_, err = Query[int64](context.Background(), h.app, id, "q")
 	var nd *NondeterminismError
 	require.ErrorAs(t, err, &nd)
-	require.Equal(t, before, s14Dump(t, h.app.storage))
+	require.Equal(t, before, s14Dump(t, h.app.Storage()))
 }
 
 func TestQuerySnapshotReservations(t *testing.T) { s14TestQuerySnapshotReservations(t, createTestApp) }
@@ -164,9 +164,9 @@ func s14TestQuerySnapshotReservations(t *testing.T, factory replayAppFactory) {
 			require.True(t, ok)
 			_, err = h.app.storage.ReserveHistory(context.Background(), &f, id, "#1", command, 1)
 			require.NoError(t, err)
-			before := s14Dump(t, h.app.storage)
+			before := s14Dump(t, h.app.Storage())
 			require.True(t, s14Query[bool](t, h, id, "unchanged"))
-			require.Equal(t, before, s14Dump(t, h.app.storage))
+			require.Equal(t, before, s14Dump(t, h.app.Storage()))
 		})
 	}
 }

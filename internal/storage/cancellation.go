@@ -7,12 +7,6 @@ import (
 	"fmt"
 )
 
-// ErrInstanceNotFound indicates that an instance ID does not exist.
-var ErrInstanceNotFound = errors.New("workflow instance not found")
-
-// ErrInstanceClosed indicates that a close cannot change a terminal instance.
-var ErrInstanceClosed = errors.New("workflow instance already closed")
-
 func requestCancel(ctx context.Context, s Storage, id, reason string) (status WorkflowStatus, err error) {
 	err = (fenceStore{s}).withFence(ctx, nil, func(conn Executor) error {
 		err := conn.QueryRowContext(ctx, `UPDATE workflow_instances SET

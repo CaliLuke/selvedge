@@ -183,7 +183,7 @@ func testRetryStopsOnCancel(t *testing.T, factory replayAppFactory) {
 				require.NoError(t, CancelWorkflow(h.app.ctx, h.app, id, "stop"))
 				require.Error(t, h.RunOnce(id))
 			case "deleted":
-				_, err := h.app.storage.DB().Exec("DELETE FROM workflow_activity_tasks WHERE instance_id=$1", id)
+				_, err := h.app.Storage().DB().Exec("DELETE FROM workflow_activity_tasks WHERE instance_id=$1", id)
 				require.NoError(t, err)
 			default:
 				require.NoError(t, h.app.Signal(h.app.ctx, id, "finish", "now"))

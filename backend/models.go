@@ -1,9 +1,6 @@
-// Package storage provides the storage layer for Selvedge.
-package storage
+package backend
 
-import (
-	"time"
-)
+import "time"
 
 // WorkflowStatus represents the current state of a workflow instance.
 type WorkflowStatus string
@@ -117,3 +114,6 @@ type SystemLock struct {
 	LockedAt  time.Time `json:"locked_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
+
+// HistoryNowRecorded is a recorded workflow wall-clock observation.
+const HistoryNowRecorded HistoryEventType = "NowRecorded"

@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // Sleep suspends the workflow for a specified duration.
@@ -48,7 +48,7 @@ func sleep(ctx *WorkflowContext, duration time.Duration, until *time.Time, opts 
 		return sleepOutcome(ctx, event)
 	}
 	if ctx.scope.locallyCancelled() && event == nil {
-		row, err := commitObservation(ctx, &storage.ObservationCommit{Seq: cmd.Seq, DeliverAll: true, Record: scopeCancelledEvent(ctx, cmd.Key, "sleep", cmd.Seq, storage.HistoryTimerCancelled)})
+		row, err := commitObservation(ctx, &backend.ObservationCommit{Seq: cmd.Seq, DeliverAll: true, Record: scopeCancelledEvent(ctx, cmd.Key, "sleep", cmd.Seq, backend.HistoryTimerCancelled)})
 		if err != nil {
 			return err
 		}
@@ -67,15 +67,18 @@ func sleep(ctx *WorkflowContext, duration time.Duration, until *time.Time, opts 
 		}
 		return sleepOutcome(ctx, stored)
 	}
-	stored, err := ctx.execCtx.Storage().ReserveTimer(ctx.Context(), ctx.execCtx.Fence(), cmd.Seq, &storage.TimerSubscription{
-		InstanceID: ctx.InstanceID(), TimerID: timerID, ActivityID: timerID, ExpiresAt: expiresAt,
-	})
-	if err != nil {
-		ctx.execCtx.Fail(err)
-		return err
-	}
-	if stored.EventData != nil {
-		return sleepOutcome(ctx, stored)
+	stored := event
+	if !ctx.execCtx.QueryMode() {
+		stored, err = ctx.execCtx.Storage().ReserveTimer(ctx.Context(), ctx.execCtx.Fence(), cmd.Seq, &backend.TimerSubscription{
+			InstanceID: ctx.InstanceID(), TimerID: timerID, ActivityID: timerID, ExpiresAt: expiresAt,
+		})
+		if err != nil {
+			ctx.execCtx.Fail(err)
+			return err
+		}
+		if stored.EventData != nil {
+			return sleepOutcome(ctx, stored)
+		}
 	}
 	cancellation, err := scopeCancellation(ctx, ctx.scope)
 	if err != nil {
@@ -83,14 +86,14 @@ func sleep(ctx *WorkflowContext, duration time.Duration, until *time.Time, opts 
 		return err
 	}
 	if cancellation != nil {
-		stored, err = commitObservation(ctx, &storage.ObservationCommit{Seq: cmd.Seq, DeliverAll: true, Fill: &storage.HistoryFill{Key: timerID, Command: "sleep", EventType: storage.HistoryTimerCancelled, EventData: encodeError(cancellation)}})
+		stored, err = commitObservation(ctx, &backend.ObservationCommit{Seq: cmd.Seq, DeliverAll: true, Fill: &backend.HistoryFill{Key: timerID, Command: "sleep", EventType: backend.HistoryTimerCancelled, EventData: encodeError(cancellation)}})
 		if err != nil {
 			ctx.execCtx.Fail(err)
 			return err
 		}
 		return sleepOutcome(ctx, stored)
 	}
-	var reservation storage.SleepReservation
+	var reservation backend.SleepReservation
 	if err := json.Unmarshal(stored.ReservationData, &reservation); err != nil {
 		ctx.execCtx.Fail(err)
 		return err
@@ -113,7 +116,7 @@ func sleep(ctx *WorkflowContext, duration time.Duration, until *time.Time, opts 
 func cancellationAtYield(ctx *WorkflowContext) (*WorkflowCancelledError, error) {
 	instance, err := ctx.execCtx.Storage().GetInstance(ctx.Context(), ctx.InstanceID())
 	if err == nil && instance == nil {
-		err = storage.ErrInstanceNotFound
+		err = backend.ErrInstanceNotFound
 	}
 	if err != nil {
 		ctx.execCtx.Fail(err)
@@ -122,12 +125,12 @@ func cancellationAtYield(ctx *WorkflowContext) (*WorkflowCancelledError, error) 
 	return &WorkflowCancelledError{InstanceID: ctx.InstanceID(), Reason: instance.CancelReason}, nil
 }
 
-func sleepOutcome(ctx *WorkflowContext, event *storage.HistoryEvent) error {
+func sleepOutcome(ctx *WorkflowContext, event *backend.HistoryEvent) error {
 	switch event.EventType {
-	case storage.HistoryTimerExpired:
+	case backend.HistoryTimerExpired:
 		_, err := observedTimerExpiry(ctx, event)
 		return err
-	case storage.HistoryTimerCancelled:
+	case backend.HistoryTimerCancelled:
 		return replayRecordedError(ctx, event)
 	default:
 		err := fmt.Errorf("internal timer outcome %s at %s", event.EventType, event.ActivityID)

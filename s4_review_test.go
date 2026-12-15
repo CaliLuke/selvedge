@@ -21,7 +21,7 @@ import (
 func TestDispatcherBacksOffUnregisteredWorkflow(t *testing.T) {
 	h, _ := newLeaseStore(t, createTestApp)
 	h.app.config.workflowResumptionInterval = 20 * time.Millisecond
-	fs := faultstore.New(h.app.storage)
+	fs := faultstore.New(h.app.Storage())
 	h.app.storage = fs
 	var queries atomic.Int64
 	fs.Before = func(_ context.Context, method string) error {
@@ -56,19 +56,19 @@ func testTerminalTimerIsRemoved(t *testing.T, factory replayAppFactory) {
 			require.True(t, ok)
 			ctx := storage.ContextWithFence(h.app.ctx, f)
 			timer := &storage.TimerSubscription{InstanceID: "lease", TimerID: "pause", ExpiresAt: time.Now().Add(-time.Hour)}
-			require.NoError(t, fixtureTimer(ctx, h.app.storage, timer))
+			require.NoError(t, fixtureTimer(ctx, h.app.Storage(), timer))
 			require.NoError(t, h.app.storage.CloseInstance(ctx, f, status, nil, nil))
 			// Simulate a stale subscription left by a faulty writer after close.
-			_, err = h.app.storage.DB().Exec("INSERT INTO workflow_timer_subscriptions(instance_id,timer_id,expires_at,activity_id) VALUES($1,$2,$3,$4)", "lease", "pause", time.Now().Add(-time.Hour).UTC().Format("2006-01-02 15:04:05"), "pause")
+			_, err = h.app.Storage().DB().Exec("INSERT INTO workflow_timer_subscriptions(instance_id,timer_id,expires_at,activity_id) VALUES($1,$2,$3,$4)", "lease", "pause", time.Now().Add(-time.Hour).UTC().Format("2006-01-02 15:04:05"), "pause")
 			require.NoError(t, err)
-			tx, err := h.app.storage.BeginTransaction(h.app.ctx)
+			tx, err := h.app.Storage().BeginTransaction(h.app.ctx)
 			require.NoError(t, err)
 			require.NoError(t, h.app.storage.FireTimer(tx, timer))
-			require.NoError(t, h.app.storage.RollbackTransaction(tx))
+			require.NoError(t, h.app.Storage().RollbackTransaction(tx))
 			timers, err := h.app.storage.FindExpiredTimers(h.app.ctx, 1)
 			require.NoError(t, err)
 			require.Len(t, timers, 1)
-			fs := faultstore.New(h.app.storage)
+			fs := faultstore.New(h.app.Storage())
 			require.NoError(t, fs.FireTimer(h.app.ctx, timer))
 			timers, err = fs.FindExpiredTimers(h.app.ctx, 1)
 			require.NoError(t, err)
@@ -117,7 +117,7 @@ func testTimerHookAfterCommit(t *testing.T, factory replayAppFactory) {
 		require.NoError(t, err)
 		require.Empty(t, timers)
 	}}
-	fs := faultstore.New(h.app.storage)
+	fs := faultstore.New(h.app.Storage())
 	h.app.storage = fs
 	failure := errors.New("fire failed")
 	fs.Before = func(_ context.Context, method string) error {
@@ -257,7 +257,7 @@ func testDispatchIndexCreationIsIdempotent(t *testing.T, factory replayAppFactor
 	require.NoError(t, err)
 	up, _, ok := strings.Cut(string(schema), "-- migrate:down")
 	require.True(t, ok)
-	_, err = h.app.storage.DB().ExecContext(h.app.ctx, up)
+	_, err = h.app.Storage().DB().ExecContext(h.app.ctx, up)
 	require.NoError(t, err, "initial schema including dispatch index must be idempotent")
 }
 

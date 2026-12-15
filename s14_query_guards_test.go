@@ -48,10 +48,10 @@ func s14TestQueryHandlerCommandsRejected(t *testing.T, factory replayAppFactory)
 				_ = SetQueryHandler(ctx, "bad", func() (bool, error) { action(ctx); return true, nil })
 				return "", nil
 			})
-			before := s14Dump(t, h.app.storage)
+			before := s14Dump(t, h.app.Storage())
 			_, err := Query[bool](context.Background(), h.app, id, "bad")
 			require.ErrorIs(t, err, ErrQueryCommand)
-			require.Equal(t, before, s14Dump(t, h.app.storage))
+			require.Equal(t, before, s14Dump(t, h.app.Storage()))
 		})
 	}
 }
@@ -151,7 +151,7 @@ func s14TestQueryWritesNothing(t *testing.T, factory replayAppFactory) {
 			before := s14Dump(t, fs)
 			statementsAtSnapshot := -1
 			fs.After = func(_ context.Context, method string) error {
-				if method == "ReadSnapshot" {
+				if method == "OpenReplay" {
 					statementsAtSnapshot = len(fs.Statements())
 				}
 				return nil
@@ -165,7 +165,7 @@ func s14TestQueryWritesNothing(t *testing.T, factory replayAppFactory) {
 				require.Equal(t, 1, handlerCalls)
 			}
 			require.GreaterOrEqual(t, statementsAtSnapshot, 0)
-			require.Len(t, fs.Statements(), statementsAtSnapshot, "no SQL may follow snapshot release")
+			assertSnapshotReads(t, fs, statementsAtSnapshot)
 			require.Equal(t, before, s14Dump(t, fs))
 			require.Zero(t, observed.calls)
 			require.Empty(t, h.app.activities)
@@ -189,11 +189,11 @@ func s14TestReplayCommandMismatchFailsFastQuery(t *testing.T, factory replayAppF
 	_, err = h.app.storage.ReserveTimer(context.Background(), &f, 1, &storage.TimerSubscription{InstanceID: id, ActivityID: "#1", TimerID: "#1", ExpiresAt: time.Now().Add(time.Hour)})
 	require.NoError(t, err)
 	require.NoError(t, h.app.storage.ReleaseLease(context.Background(), f, true))
-	before := s14Dump(t, h.app.storage)
+	before := s14Dump(t, h.app.Storage())
 	_, err = Query[int64](context.Background(), h.app, id, "q")
 	var nd *NondeterminismError
 	require.ErrorAs(t, err, &nd)
-	require.Equal(t, before, s14Dump(t, h.app.storage))
+	require.Equal(t, before, s14Dump(t, h.app.Storage()))
 	require.ErrorAs(t, h.RunOnce(id), &nd)
 	row, err := h.app.storage.GetHistoryEvent(context.Background(), id, "$workflow_failed")
 	require.NoError(t, err)

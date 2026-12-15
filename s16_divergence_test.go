@@ -140,7 +140,7 @@ func s16TestReplayHarnessDetectsDivergence(t *testing.T, factory replayAppFactor
 					event = storage.HistoryReserved
 					data = nil
 				}
-				_, err := fixtureRecord(h.app.ctx, h.app.storage, &storage.HistoryEvent{InstanceID: id, ActivityID: key, Command: c.command, EventType: event, EventData: data, ReservationData: reservation, DataType: "json"})
+				_, err := fixtureRecord(h.app.ctx, h.app.Storage(), &storage.HistoryEvent{InstanceID: id, ActivityID: key, Command: c.command, EventType: event, EventData: data, ReservationData: reservation, DataType: "json"})
 				require.NoError(t, err)
 			}
 			history, err := ExportHistory(h.app.ctx, h.app, id)

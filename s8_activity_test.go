@@ -66,7 +66,7 @@ func seedTask(t *testing.T, h *typedReplayHarness, id string) {
 func taskCount(t *testing.T, h *typedReplayHarness, id string) int {
 	t.Helper()
 	var n int
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT COUNT(*) FROM workflow_activity_tasks WHERE instance_id=$1", id).Scan(&n))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT COUNT(*) FROM workflow_activity_tasks WHERE instance_id=$1", id).Scan(&n))
 	return n
 }
 func TestActivityStartsOnlyFromTaskRow(t *testing.T) {
@@ -83,7 +83,7 @@ func testActivityStartsOnlyFromTaskRow(t *testing.T, factory replayAppFactory) {
 				require.NotNil(t, info)
 				require.Equal(t, 1, info.Attempt)
 				var attempts int
-				require.NoError(t, h.app.storage.DB().QueryRow("SELECT attempts FROM workflow_activity_tasks WHERE instance_id=$1 AND activity_id=$2", info.InstanceID, info.ActivityID).Scan(&attempts))
+				require.NoError(t, h.app.Storage().DB().QueryRow("SELECT attempts FROM workflow_activity_tasks WHERE instance_id=$1 AND activity_id=$2", info.InstanceID, info.ActivityID).Scan(&attempts))
 				require.Equal(t, attempts, info.Attempt)
 				require.Equal(t, "A", info.ActivityName)
 				return "stored", nil
@@ -96,7 +96,7 @@ func testActivityStartsOnlyFromTaskRow(t *testing.T, factory replayAppFactory) {
 				if kind == "cancelled" {
 					query = "UPDATE workflow_activity_tasks SET status='cancelled'"
 				}
-				_, err := h.app.storage.DB().Exec(query)
+				_, err := h.app.Storage().DB().Exec(query)
 				require.NoError(t, err)
 			}
 			injected := false
@@ -146,7 +146,7 @@ func testActivityStartsOnlyFromTaskRow(t *testing.T, factory replayAppFactory) {
 				require.Equal(t, 1, calls)
 				require.Equal(t, 1, taskCount(t, h, id))
 				before := len(fs.Calls())
-				_, err = h.app.storage.DB().Exec("UPDATE workflow_instances SET status='running',runnable=TRUE WHERE instance_id=$1", id)
+				_, err = h.app.Storage().DB().Exec("UPDATE workflow_instances SET status='running',runnable=TRUE WHERE instance_id=$1", id)
 				require.NoError(t, err)
 				require.NoError(t, h.RunOnce(id))
 				require.NotContains(t, fs.Calls()[before:], "ReserveActivity")
@@ -341,7 +341,7 @@ func testActivityShutdownReleasesClaim(t *testing.T, factory replayAppFactory) {
 	require.NoError(t, err)
 	require.Nil(t, row.EventData)
 	var status string
-	require.NoError(t, second.storage.DB().QueryRow("SELECT status FROM workflow_activity_tasks WHERE instance_id=$1", id).Scan(&status))
+	require.NoError(t, second.Storage().DB().QueryRow("SELECT status FROM workflow_activity_tasks WHERE instance_id=$1", id).Scan(&status))
 	require.Equal(t, "queued", status)
 	calls := 0
 	b := DefineActivity("A", func(ctx context.Context, _ string) (string, error) {
@@ -402,7 +402,7 @@ func testActivityPoolHonorsLimitAndNames(t *testing.T, factory replayAppFactory)
 	case <-time.After(30 * time.Millisecond):
 	}
 	var attempts int
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT attempts FROM workflow_activity_tasks WHERE instance_id='unknown'").Scan(&attempts))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT attempts FROM workflow_activity_tasks WHERE instance_id='unknown'").Scan(&attempts))
 	require.Zero(t, attempts)
 }
 
@@ -423,7 +423,7 @@ func testActivityShutdownBeforeStartReleasesClaim(t *testing.T, factory replayAp
 	cancel()
 	require.Error(t, h.app.runActivityTask(ctx, h.app.storage, claim.task, nil))
 	var status string
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT status FROM workflow_activity_tasks WHERE instance_id=$1", id).Scan(&status))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT status FROM workflow_activity_tasks WHERE instance_id=$1", id).Scan(&status))
 	require.Equal(t, "queued", status)
 }
 

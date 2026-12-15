@@ -16,7 +16,7 @@ func testTimerFireRequiresRunningInstance(t *testing.T, factory replayAppFactory
 	for _, status := range []storage.WorkflowStatus{storage.StatusCompleted, storage.StatusFailed, storage.StatusCancelled} {
 		t.Run(string(status), func(t *testing.T) {
 			h, _ := newLeaseStore(t, factory)
-			s := h.app.storage
+			s := h.app.Storage()
 			timer := &storage.TimerSubscription{InstanceID: "lease", TimerID: "pause", ExpiresAt: time.Now()}
 			_, err := s.ReserveTimer(h.app.ctx, fixtureFence(t, s, "lease"), 1, timer)
 			require.NoError(t, err)

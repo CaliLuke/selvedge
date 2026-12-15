@@ -50,7 +50,7 @@ func testHistoryKeyWrittenOnce(t *testing.T, factory replayAppFactory) {
 	}
 	t.Run("stored_first_value", func(t *testing.T) {
 		h := newTypedReplayHarness(t, factory)
-		s := h.app.storage
+		s := h.app.Storage()
 		ctx := h.app.ctx
 		require.NoError(t, s.CreateInstance(ctx, &storage.WorkflowInstance{InstanceID: "writes", WorkflowName: "writes", Status: storage.StatusRunning}))
 		first, err := fixtureRecord(ctx, s, &storage.HistoryEvent{InstanceID: "writes", ActivityID: "k", Command: "activity:A", EventType: storage.HistoryActivityCompleted, EventData: []byte(`"first"`), DataType: "json"})
@@ -76,7 +76,7 @@ func testHistoryKeyWrittenOnce(t *testing.T, factory replayAppFactory) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newTypedReplayHarness(t, factory)
 			a := DefineActivity("A", func(ctx context.Context, _ string) (string, error) {
-				_, err := fixtureRecord(ctx, h.app.storage, &storage.HistoryEvent{InstanceID: GetActivityInfo(ctx).InstanceID, ActivityID: "k", Command: tc.command, EventType: storage.HistoryActivityCompleted, EventData: []byte(`"other writer"`), DataType: "json"})
+				_, err := fixtureRecord(ctx, h.app.Storage(), &storage.HistoryEvent{InstanceID: GetActivityInfo(ctx).InstanceID, ActivityID: "k", Command: tc.command, EventType: storage.HistoryActivityCompleted, EventData: []byte(`"other writer"`), DataType: "json"})
 				if tc.want != nil {
 					require.ErrorIs(t, err, tc.want)
 					return "", NewTerminalError(err)
@@ -161,9 +161,9 @@ func testReplayCommandMismatchFailsFast(t *testing.T, factory replayAppFactory) 
 			if tc.name == "receive" {
 				require.NoError(t, h.app.Signal(h.app.ctx, id, "messages", "still pending"))
 			}
-			fs := faultstore.New(h.app.storage)
+			fs := faultstore.New(h.app.Storage())
 			h.app.engine = replay.NewEngine(fs, h.app.hooks, "mismatch", errorCodec{})
-			original, err := fixtureRecord(h.app.ctx, h.app.storage, &storage.HistoryEvent{InstanceID: id, ActivityID: tc.key, Command: tc.command, EventType: storage.HistoryActivityCompleted, EventData: []byte(`"recorded"`), DataType: "json"})
+			original, err := fixtureRecord(h.app.ctx, h.app.Storage(), &storage.HistoryEvent{InstanceID: id, ActivityID: tc.key, Command: tc.command, EventType: storage.HistoryActivityCompleted, EventData: []byte(`"recorded"`), DataType: "json"})
 			require.NoError(t, err)
 			runErr := h.RunOnce(id)
 			issued := "activity:B"
@@ -200,7 +200,7 @@ func TestHistoryWriteClassesStorageConformance(t *testing.T) {
 func testHistoryWriteClassesStorageConformance(t *testing.T, factory replayAppFactory) {
 	t.Helper()
 	h := newTypedReplayHarness(t, factory)
-	s := h.app.storage
+	s := h.app.Storage()
 	ctx := h.app.ctx
 	require.NoError(t, s.CreateInstance(ctx, &storage.WorkflowInstance{InstanceID: "classes", WorkflowName: "classes", Status: storage.StatusRunning}))
 	missing, err := s.GetHistoryEvent(ctx, "classes", "missing")
@@ -352,7 +352,7 @@ func testWorkflowFailureWriteErrorReported(t *testing.T, factory replayAppFactor
 	h := newTypedReplayHarness(t, factory)
 	writeErr := errors.New("failure write unavailable")
 	runErr := errors.New("workflow failed")
-	h.app.engine = replay.NewEngine(failureWriteStore{h.app.storage, writeErr}, h.app.hooks, "failure-writer", errorCodec{})
+	h.app.engine = replay.NewEngine(failureWriteStore{h.app.Storage(), writeErr}, h.app.hooks, "failure-writer", errorCodec{})
 	w := DefineWorkflow("failure_write", func(*WorkflowContext, string) (string, error) { return "", runErr })
 	id := seedErrorWorkflow(t, h, w)
 	err := h.RunOnce(id)
@@ -371,7 +371,7 @@ func testHistoryConcurrentFirstWriterWins(t *testing.T, factory replayAppFactory
 	for _, fill := range []bool{false, true} {
 		t.Run(fmt.Sprintf("set_if_null_%t", fill), func(t *testing.T) {
 			h := newTypedReplayHarness(t, factory)
-			s := h.app.storage
+			s := h.app.Storage()
 			ctx := h.app.ctx
 			require.NoError(t, s.CreateInstance(ctx, &storage.WorkflowInstance{InstanceID: "race", WorkflowName: "race", Status: storage.StatusRunning}))
 			f := fixtureFence(t, s, "race")

@@ -253,7 +253,7 @@ type deliveryHistoryValue struct {
 }
 
 func (h *typedReplayHarness) Deliveries(id string) ([]storage.SignalPosition, error) {
-	rows, err := h.app.storage.DB().QueryContext(h.app.ctx, `SELECT id,channel,COALESCE(delivered_seq,0),COALESCE(consumed_seq,0) FROM workflow_signals WHERE instance_id=$1 ORDER BY id`, id)
+	rows, err := h.app.Storage().DB().QueryContext(h.app.ctx, `SELECT id,channel,COALESCE(delivered_seq,0),COALESCE(consumed_seq,0) FROM workflow_signals WHERE instance_id=$1 ORDER BY id`, id)
 	if err != nil {
 		return nil, err
 	}

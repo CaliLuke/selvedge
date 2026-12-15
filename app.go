@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/sync/semaphore"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
 	"github.com/CaliLuke/selvedge/internal/ctxerr"
 	"github.com/CaliLuke/selvedge/internal/migrations"
@@ -27,7 +28,7 @@ import (
 // It manages workflow execution, storage, and background tasks.
 type App struct {
 	config  *appConfig
-	storage storage.Storage
+	storage backend.Store
 	hooks   hooks.WorkflowHooks
 	engine  *replay.Engine
 
@@ -129,7 +130,8 @@ func (a *App) Start(ctx context.Context) error {
 	// Create cancellable context
 	a.ctx, a.cancel = context.WithCancel(ctx)
 
-	// Initialize storage
+	// A prior lifecycle already closed its handle. Failed opens must not close it twice.
+	a.storage = nil
 	if err := a.initStorage(); err != nil {
 		a.closed.Store(true)
 		a.cancel()
@@ -142,13 +144,15 @@ func (a *App) Start(ctx context.Context) error {
 	a.closed.Store(false)
 
 	// Subscribe before dispatch starts so commits from other Apps wake this one.
-	a.localUnsubscribe = storage.SubscribeLocal(a.config.databaseURL, func(n storage.LocalNotification) {
-		if n.Closed {
-			a.wakeWaiters(n.InstanceID)
-		} else {
-			a.wakeDispatcher()
-		}
-	})
+	if a.config.open == nil {
+		a.localUnsubscribe = storage.SubscribeLocal(a.config.databaseURL, func(n storage.LocalNotification) {
+			if n.Closed {
+				a.wakeWaiters(n.InstanceID)
+			} else {
+				a.wakeDispatcher()
+			}
+		})
+	}
 	// Start background tasks
 	a.startBackgroundTasks()
 
@@ -231,6 +235,21 @@ func (a *App) initStorage() error {
 
 // openStorage shares persistence setup without starting execution services.
 func (a *App) openStorage(ctx context.Context, listener bool) error {
+	if a.config.open != nil {
+		store, err := a.config.open(ctx)
+		if err != nil {
+			return err
+		}
+		if store == nil {
+			return fmt.Errorf("backend returned nil store")
+		}
+		a.storage = store
+		return ctx.Err()
+	}
+	return a.openSQL(ctx, listener)
+}
+
+func (a *App) openSQL(ctx context.Context, listener bool) error {
 	if a.config.databaseURL == "" {
 		a.config.databaseURL = "selvedge.db"
 	}
@@ -239,6 +258,7 @@ func (a *App) openStorage(ctx context.Context, listener bool) error {
 	url := a.config.databaseURL
 	isPostgres := len(url) >= 8 && url[:8] == "postgres"
 
+	var sqlStore storage.Storage
 	switch {
 	case isPostgres:
 		// PostgreSQL
@@ -246,7 +266,7 @@ func (a *App) openStorage(ctx context.Context, listener bool) error {
 		if err != nil {
 			return fmt.Errorf("failed to create PostgreSQL storage: %w", err)
 		}
-		a.storage = pgStorage
+		sqlStore = pgStorage
 
 		// Configure LISTEN/NOTIFY if enabled
 		if a.shouldEnableListenNotify(isPostgres) {
@@ -261,10 +281,12 @@ func (a *App) openStorage(ctx context.Context, listener bool) error {
 		if err != nil {
 			return fmt.Errorf("failed to create SQLite storage: %w", err)
 		}
-		a.storage = sqliteStorage
+		sqlStore = sqliteStorage
 	}
 
-	if err := a.storage.DB().PingContext(ctx); err != nil {
+	a.storage = sqlStore
+	db := sqlStore.DB()
+	if err := db.PingContext(ctx); err != nil {
 		return fmt.Errorf("failed to connect to database: %w", err)
 	}
 
@@ -280,7 +302,7 @@ func (a *App) openStorage(ctx context.Context, listener bool) error {
 				migrationsFS = EmbeddedMigrationsFS()
 			}
 
-			applied, err := migrations.ApplyMigrations(ctx, a.storage.DB(), dbType, migrationsFS)
+			applied, err := migrations.ApplyMigrations(ctx, db, dbType, migrationsFS)
 			if err != nil {
 				return fmt.Errorf("failed to apply migrations: %w", err)
 			}
@@ -547,7 +569,7 @@ func (a *App) checkExpiredTimers() error {
 		}
 
 		wg.Add(1)
-		go func(timer *storage.TimerSubscription) {
+		go func(timer *backend.TimerSubscription) {
 			defer wg.Done()
 			defer a.timerSem.Release(1)
 
@@ -564,7 +586,7 @@ func (a *App) checkExpiredTimers() error {
 }
 
 // handleExpiredTimer handles a single expired timer.
-func (a *App) handleExpiredTimer(timer *storage.TimerSubscription) error {
+func (a *App) handleExpiredTimer(timer *backend.TimerSubscription) error {
 	instance, err := a.storage.GetInstance(a.ctx, timer.InstanceID)
 	if err != nil {
 		return err
@@ -597,7 +619,7 @@ func (a *App) registerWorkflowWithRunner(name string, workflow any, runner repla
 
 // startWorkflow starts a new workflow instance.
 func (a *App) startWorkflow(ctx context.Context, workflowName string, input any, opts *startOptions) (string, error) {
-	s := a.Storage()
+	s := a.Backend()
 	if a.closed.Load() || s == nil {
 		return "", fmt.Errorf("%w: %w", ErrWorkflowStartRejected, ErrAppNotStarted)
 	}
@@ -618,10 +640,10 @@ func (a *App) startWorkflow(ctx context.Context, workflowName string, input any,
 
 	// Create instance in storage
 	now := time.Now()
-	instance := &storage.WorkflowInstance{
+	instance := &backend.WorkflowInstance{
 		InstanceID:   instanceID,
 		WorkflowName: workflowName,
-		Status:       storage.StatusRunning,
+		Status:       backend.StatusRunning,
 		InputData:    inputData,
 		StartedAt:    now,
 		UpdatedAt:    now,
@@ -671,8 +693,8 @@ func (a *App) resumeWorkflow(ctx context.Context, instanceID string) error {
 }
 
 // GetInstance retrieves a workflow instance by ID.
-func (a *App) GetInstance(ctx context.Context, instanceID string) (*storage.WorkflowInstance, error) {
-	s := a.Storage()
+func (a *App) GetInstance(ctx context.Context, instanceID string) (*backend.WorkflowInstance, error) {
+	s := a.Backend()
 	if a.closed.Load() || s == nil {
 		return nil, ErrAppNotStarted
 	}
@@ -707,8 +729,8 @@ func (a *App) GetInstance(ctx context.Context, instanceID string) (*storage.Work
 //	    "order.customer_id": "cust_123",
 //	    "order.status": "pending",
 //	})
-func (a *App) FindInstances(ctx context.Context, inputFilters map[string]any) ([]*storage.WorkflowInstance, error) {
-	return a.FindInstancesWithOptions(ctx, storage.ListInstancesOptions{
+func (a *App) FindInstances(ctx context.Context, inputFilters map[string]any) ([]*backend.WorkflowInstance, error) {
+	return a.FindInstancesWithOptions(ctx, backend.ListInstancesOptions{
 		InputFilters: inputFilters,
 	})
 }
@@ -716,8 +738,8 @@ func (a *App) FindInstances(ctx context.Context, inputFilters map[string]any) ([
 // FindInstancesWithOptions searches for workflow instances with full options.
 // Use this when you need pagination, status filters, or other advanced options
 // in addition to input filters.
-func (a *App) FindInstancesWithOptions(ctx context.Context, opts storage.ListInstancesOptions) ([]*storage.WorkflowInstance, error) {
-	s := a.Storage()
+func (a *App) FindInstancesWithOptions(ctx context.Context, opts backend.ListInstancesOptions) ([]*backend.WorkflowInstance, error) {
+	s := a.Backend()
 	if a.closed.Load() || s == nil {
 		return nil, ErrAppNotStarted
 	}
@@ -732,28 +754,35 @@ func (a *App) FindInstancesWithOptions(ctx context.Context, opts storage.ListIns
 
 // cancelWorkflow durably requests cancellation and wakes dispatch.
 func (a *App) cancelWorkflow(ctx context.Context, instanceID, reason string) error {
-	s := a.Storage()
+	s := a.Backend()
 	if a.closed.Load() || s == nil {
 		return ErrAppNotStarted
 	}
 	status, err := s.RequestCancel(ctx, instanceID, reason)
-	if errors.Is(err, storage.ErrInstanceNotFound) {
+	if errors.Is(err, backend.ErrInstanceNotFound) {
 		return &WorkflowNotFoundError{InstanceID: instanceID}
 	}
 	if err != nil {
 		return err
 	}
 	switch status {
-	case storage.StatusCompleted, storage.StatusFailed:
+	case backend.StatusCompleted, backend.StatusFailed:
 		return &InstanceClosedError{InstanceID: instanceID, Status: status}
-	case storage.StatusRunning:
+	case backend.StatusRunning:
 		a.wakeDispatcher()
 	}
 	return nil
 }
 
-// Storage returns the storage instance for advanced usage.
+// Storage returns the legacy SQL storage handle, or nil for a non-SQL store.
+// Use Backend for portable persistence operations.
 func (a *App) Storage() storage.Storage {
+	s, _ := a.Backend().(storage.Storage)
+	return s
+}
+
+// Backend returns the current store. The App retains ownership of Close.
+func (a *App) Backend() backend.Store {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.storage

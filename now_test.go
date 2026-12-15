@@ -320,7 +320,7 @@ func testReplayCommandMismatchFailsFastNow(t *testing.T, factory replayAppFactor
 				command, issued = "now", ""
 				kind, data = storage.HistoryNowRecorded, []byte(`"2026-10-11T12:00:00Z"`)
 			}
-			_, err := fixtureRecord(h.app.ctx, h.app.storage, &storage.HistoryEvent{InstanceID: id, Seq: 1, ActivityID: "#1", Command: command, EventType: kind, EventData: data, DataType: "json"})
+			_, err := fixtureRecord(h.app.ctx, h.app.Storage(), &storage.HistoryEvent{InstanceID: id, Seq: 1, ActivityID: "#1", Command: command, EventType: kind, EventData: data, DataType: "json"})
 			require.NoError(t, err)
 			before, _, err := h.app.storage.GetHistoryPaginated(h.app.ctx, id, 0, 10)
 			require.NoError(t, err)

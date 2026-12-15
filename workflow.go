@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // Workflow defines the interface for a durable workflow.
@@ -162,7 +162,7 @@ func GetWorkflowResult[O any](ctx context.Context, app *App, instanceID string) 
 	if err != nil {
 		return nil, err
 	}
-	if result.Status == string(storage.StatusCompleted) && result.Error != nil {
+	if result.Status == string(backend.StatusCompleted) && result.Error != nil {
 		return nil, result.Error
 	}
 	return result, nil
@@ -181,8 +181,8 @@ func readWorkflowResult[O any](ctx context.Context, app *App, instanceID string)
 	}
 
 	// Get error from history events if workflow failed
-	if instance.Status == storage.StatusFailed || instance.Status == storage.StatusCancelled {
-		failure, err := getWorkflowErrorFromHistory(ctx, app.Storage(), instanceID)
+	if instance.Status == backend.StatusFailed || instance.Status == backend.StatusCancelled {
+		failure, err := getWorkflowErrorFromHistory(ctx, app.Backend(), instanceID)
 		if err != nil {
 			return nil, err
 		}
@@ -190,7 +190,7 @@ func readWorkflowResult[O any](ctx context.Context, app *App, instanceID string)
 	}
 
 	// Deserialize output if present and workflow completed
-	if instance.Status == storage.StatusCompleted && len(instance.OutputData) > 0 {
+	if instance.Status == backend.StatusCompleted && len(instance.OutputData) > 0 {
 		var output O
 		if err := json.Unmarshal(instance.OutputData, &output); err != nil {
 			result.Error = fmt.Errorf("failed to deserialize output: %w", err)
@@ -203,7 +203,7 @@ func readWorkflowResult[O any](ctx context.Context, app *App, instanceID string)
 }
 
 // getWorkflowErrorFromHistory reads the reserved failure key directly.
-func getWorkflowErrorFromHistory(ctx context.Context, s storage.Storage, instanceID string) (failure, readErr error) {
+func getWorkflowErrorFromHistory(ctx context.Context, s backend.Store, instanceID string) (failure, readErr error) {
 	event, err := s.GetHistoryEvent(ctx, instanceID, "$workflow_failed")
 	if err != nil {
 		return nil, fmt.Errorf("failed to load workflow error: %w", err)

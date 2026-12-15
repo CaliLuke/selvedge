@@ -24,7 +24,7 @@ func newLeaseStore(t *testing.T, factory replayAppFactory) (*typedReplayHarness,
 	s, ok := h.app.storage.(leaseStore)
 	require.True(t, ok, "storage must implement the S4 lease protocol")
 	require.NoError(t, h.app.storage.CreateInstance(h.app.ctx, &storage.WorkflowInstance{InstanceID: "lease", WorkflowName: "lease", Status: storage.StatusRunning, Framework: "other"}))
-	_, err := h.app.storage.DB().Exec("UPDATE workflow_instances SET framework='other' WHERE instance_id='lease'")
+	_, err := h.app.Storage().DB().Exec("UPDATE workflow_instances SET framework='other' WHERE instance_id='lease'")
 	require.NoError(t, err)
 	return h, s
 }
@@ -67,7 +67,7 @@ func testExpiredLeaseRecoveredWithoutFlag(t *testing.T, factory replayAppFactory
 	require.NoError(t, err)
 	require.True(t, ok)
 	var runnable bool
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT runnable FROM workflow_instances WHERE instance_id='lease'").Scan(&runnable))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT runnable FROM workflow_instances WHERE instance_id='lease'").Scan(&runnable))
 	require.False(t, runnable)
 }
 func TestLeaseRenewalRequiresUnexpiredLease(t *testing.T) {
@@ -109,14 +109,14 @@ func setStoreClock(t *testing.T, h *typedReplayHarness, ms int64) {
 	t.Helper()
 
 	if !h.storeClock {
-		_, err := h.app.storage.DB().Exec("CREATE TABLE selvedge_test_clock (now_ms BIGINT NOT NULL)")
+		_, err := h.app.Storage().DB().Exec("CREATE TABLE selvedge_test_clock (now_ms BIGINT NOT NULL)")
 		require.NoError(t, err)
-		_, err = h.app.storage.DB().Exec("INSERT INTO selvedge_test_clock VALUES ($1)", ms)
+		_, err = h.app.Storage().DB().Exec("INSERT INTO selvedge_test_clock VALUES ($1)", ms)
 		require.NoError(t, err)
-		storage.WithTestStoreClock()(h.app.storage)
+		storage.WithTestStoreClock()(h.app.Storage())
 		h.storeClock = true
 	} else {
-		_, err := h.app.storage.DB().Exec("UPDATE selvedge_test_clock SET now_ms=$1", ms)
+		_, err := h.app.Storage().DB().Exec("UPDATE selvedge_test_clock SET now_ms=$1", ms)
 		require.NoError(t, err)
 	}
 }
@@ -152,7 +152,7 @@ func testStalledExecutionCommitRejected(t *testing.T, factory replayAppFactory) 
 			require.ErrorIs(t, err, storage.ErrFenced)
 			require.ErrorIs(t, h.app.storage.UpdateInstanceActivity(stale, "lease", "next"), storage.ErrFenced)
 			require.ErrorIs(t, h.app.storage.RemoveTimerSubscription(stale, "lease", "timer"), storage.ErrFenced)
-			_, err = fixtureConsume(h.app.storage, stale, &f, 1, &storage.HistoryEvent{Seq: 1, InstanceID: "lease", ActivityID: "recv", Command: "receive:messages", EventType: storage.HistorySignalReceived, EventData: []byte(`1`), DataType: "json"})
+			_, err = fixtureConsume(h.app.Storage(), stale, &f, 1, &storage.HistoryEvent{Seq: 1, InstanceID: "lease", ActivityID: "recv", Command: "receive:messages", EventType: storage.HistorySignalReceived, EventData: []byte(`1`), DataType: "json"})
 			require.ErrorIs(t, err, storage.ErrFenced)
 
 			n, err := h.app.storage.GetHistoryCount(h.app.ctx, "lease")
@@ -185,11 +185,11 @@ func testTimerFireRollsBackAsOneWrite(t *testing.T, factory replayAppFactory) {
 	_, err = h.app.storage.ReserveHistory(h.app.ctx, &f, "lease", "timer", "another-command", 1)
 	require.NoError(t, err)
 	timer := &storage.TimerSubscription{InstanceID: "lease", TimerID: "timer", ExpiresAt: time.Now()}
-	require.NoError(t, fixtureTimer(h.app.ctx, h.app.storage, timer))
+	require.NoError(t, fixtureTimer(h.app.ctx, h.app.Storage(), timer))
 	require.NoError(t, s.ReleaseLease(h.app.ctx, f, false))
 	require.ErrorIs(t, h.app.storage.FireTimer(h.app.ctx, timer), storage.ErrHistoryKeyConflict)
 	var subscriptions int
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT COUNT(*) FROM workflow_timer_subscriptions WHERE instance_id='lease'").Scan(&subscriptions))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT COUNT(*) FROM workflow_timer_subscriptions WHERE instance_id='lease'").Scan(&subscriptions))
 	require.Equal(t, 1, subscriptions)
 	inst, err := h.app.storage.GetInstance(h.app.ctx, "lease")
 	require.NoError(t, err)

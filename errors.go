@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // TerminalError wraps an error to indicate it should not be retried.
@@ -98,22 +98,22 @@ func (e *LockAcquisitionError) Error() string {
 }
 
 // ErrWorkflowAlreadyCompleted indicates an operation on a completed workflow.
-var ErrWorkflowAlreadyCompleted = storage.ErrWorkflowAlreadyCompleted
+var ErrWorkflowAlreadyCompleted = backend.ErrWorkflowAlreadyCompleted
 
 // ErrWorkflowAlreadyCancelled indicates an operation on a cancelled workflow.
-var ErrWorkflowAlreadyCancelled = storage.ErrWorkflowAlreadyCancelled
+var ErrWorkflowAlreadyCancelled = backend.ErrWorkflowAlreadyCancelled
 
 // ErrWorkflowAlreadyFailed indicates an operation on a failed workflow.
-var ErrWorkflowAlreadyFailed = storage.ErrWorkflowAlreadyFailed
+var ErrWorkflowAlreadyFailed = backend.ErrWorkflowAlreadyFailed
 
 // ErrInvalidWorkflowState indicates an invalid workflow state transition.
 var ErrInvalidWorkflowState = errors.New("invalid workflow state")
 
 // ErrHistoryKeyConflict indicates duplicate claims or conflicting stored commands.
-var ErrHistoryKeyConflict = storage.ErrHistoryKeyConflict
+var ErrHistoryKeyConflict = backend.ErrHistoryKeyConflict
 
 // ErrWorkflowAlreadyStarted indicates that an instance ID already exists.
-var ErrWorkflowAlreadyStarted = storage.ErrWorkflowAlreadyStarted
+var ErrWorkflowAlreadyStarted = backend.ErrWorkflowAlreadyStarted
 
 // ErrDeterminismViolation indicates non-deterministic behavior during replay.
 var ErrDeterminismViolation = replay.ErrDeterminismViolation
@@ -180,7 +180,7 @@ func nonRetryableApplication(err error) bool {
 var ErrLeaseLost = replay.ErrLeaseLost
 
 // ErrFenced means another execution owns the instance.
-var ErrFenced = storage.ErrFenced
+var ErrFenced = backend.ErrFenced
 
 // NondeterminismError reports a replay command divergence.
 type NondeterminismError = replay.NondeterminismError

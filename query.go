@@ -43,22 +43,15 @@ func SetQueryHandler[R any](ctx *WorkflowContext, name string, handler func() (R
 }
 
 // Query answers from a consistent snapshot replay in the calling App.
-// Each call costs one full replay, takes no lease, and writes no workflow state.
+// Each call replays indexed commands in batches, takes no lease and writes no workflow state.
 // The result always passes through JSON into R, including when R is any.
 // In-memory SQLite snapshots (":memory:" with shared cache, without WAL) block
 // writers until the snapshot read transaction ends.
 func Query[R any](ctx context.Context, app *App, instanceID, name string) (R, error) {
 	var zero R
-	store := app.Storage()
-	if app.closed.Load() || store == nil {
-		return zero, ErrAppNotStarted
-	}
-	snapshot, err := store.ReadSnapshot(ctx, instanceID)
+	snapshot, err := openSnapshot(ctx, app, instanceID)
 	if err != nil {
 		return zero, err
-	}
-	if snapshot == nil {
-		return zero, &WorkflowNotFoundError{InstanceID: instanceID}
 	}
 	app.workflowRunnersMu.RLock()
 	runner, ok := app.workflowRunners[snapshot.Instance.WorkflowName]

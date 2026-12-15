@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // ErrDeterminismViolation indicates a changed command at a recorded key.
@@ -23,7 +23,7 @@ type ErrorCodec interface{ Encode(error) []byte }
 
 // Engine handles workflow execution with deterministic replay.
 type Engine struct {
-	storage  storage.Storage
+	storage  backend.Store
 	hooks    hooks.WorkflowHooks
 	workerID string
 	codec    ErrorCodec
@@ -32,7 +32,7 @@ type Engine struct {
 }
 
 // NewEngine creates a new replay engine.
-func NewEngine(s storage.Storage, h hooks.WorkflowHooks, workerID string, codec ErrorCodec) *Engine {
+func NewEngine(s backend.Store, h hooks.WorkflowHooks, workerID string, codec ErrorCodec) *Engine {
 	return &Engine{
 		storage:  s,
 		hooks:    h,
@@ -51,7 +51,7 @@ type ExecutionContext struct {
 	ctx                         context.Context
 	instanceID                  string
 	engine                      *Engine
-	fence                       storage.Fence
+	fence                       backend.Fence
 	execution                   *Execution
 	coroutine                   *coroutine
 	running, closing, inCommand atomic.Bool
@@ -61,28 +61,25 @@ type ExecutionContext struct {
 	queries                     map[string]func() (any, error)
 
 	mu                       sync.Mutex
-	bySeq                    map[int64]*storage.HistoryEvent
-	byKey                    map[string]*storage.HistoryEvent
-	issuedKeys               map[string]bool
-	seq, maxRecordedSeq      int64
+	stream                   *historyStream
+	readErr                  error
+	seq                      int64
 	replaying                bool
 	fatal                    error
-	deliveries               map[string]int64
-	signals                  map[int64]storage.SignalPosition
-	overlay                  *storage.DeliveryBatch
+	overlay                  *backend.DeliveryBatch
 	cacheHits, newActivities int
 }
 
 // NewExecutionContext creates standalone execution tracking without storage.
 func NewExecutionContext(ctx context.Context, instanceID string) *ExecutionContext {
-	return &ExecutionContext{ctx: ctx, instanceID: instanceID, bySeq: make(map[int64]*storage.HistoryEvent), byKey: make(map[string]*storage.HistoryEvent), issuedKeys: make(map[string]bool), deliveries: make(map[string]int64), signals: make(map[int64]storage.SignalPosition)}
+	return &ExecutionContext{ctx: ctx, instanceID: instanceID}
 }
 
 // Command identifies one position in the workflow's command history.
 type Command struct {
 	Seq       int64
 	Key       string
-	Recorded  *storage.HistoryEvent
+	Recorded  *backend.HistoryEvent
 	name      string
 	execution *ExecutionContext
 }
@@ -113,14 +110,13 @@ func (ec *ExecutionContext) Issue(cmd, explicitKey string) (*Command, error) {
 	if err := ec.Check(); err != nil {
 		return nil, err
 	}
-	command, err := ec.issueLocked(cmd, explicitKey)
+	command, err := ec.issue(cmd, explicitKey)
 	if err != nil {
 		return nil, err
 	}
 	if ec.queryMode && command.Recorded == nil {
 		ec.mu.Lock()
 		ec.seq--
-		delete(ec.issuedKeys, command.Key)
 		ec.mu.Unlock()
 		return nil, ec.stopQuery()
 	}
@@ -128,39 +124,76 @@ func (ec *ExecutionContext) Issue(cmd, explicitKey string) (*Command, error) {
 	return command, nil
 }
 
-func (ec *ExecutionContext) issueLocked(cmd, explicitKey string) (*Command, error) {
+// Only the issuing coroutine advances the stream. Never hold ec.mu over I/O.
+func (ec *ExecutionContext) issue(cmd, explicit string) (*Command, error) {
 	ec.mu.Lock()
-	defer ec.mu.Unlock()
 	if ec.fatal != nil {
-		return nil, ec.fatal
+		err := ec.fatal
+		ec.mu.Unlock()
+		return nil, err
 	}
 	ec.seq++
-	key := explicitKey
+	seq := ec.seq
+	ec.replaying = false
+	ec.mu.Unlock()
+	key := explicit
 	if key == "" {
-		key = fmt.Sprintf("#%d", ec.seq)
+		key = fmt.Sprintf("#%d", seq)
 	}
-	if ec.issuedKeys[key] {
-		ec.fatal = storage.ErrHistoryKeyConflict
-		return nil, ec.fatal
+	c := &Command{Seq: seq, Key: key, name: cmd, execution: ec}
+	if ec.stream == nil {
+		return c, nil
 	}
-	if ec.issuedKeys == nil {
-		ec.issuedKeys = make(map[string]bool)
+	h, err := ec.stream.peek(ec.ctx)
+	if err != nil {
+		return nil, ec.failRead(err)
 	}
-	ec.issuedKeys[key] = true
-	row := ec.bySeq[ec.seq]
-	ec.replaying = row != nil && (row.EventData != nil || row.EventType == storage.HistorySignalNone)
-	if row != nil && (row.Command != cmd || row.ActivityID != key) {
-		ec.fatal = &NondeterminismError{Seq: ec.seq, Key: key, Recorded: row.Command, Issued: cmd, Reason: "command or key changed at recorded position"}
-	} else if row == nil && ec.byKey[key] != nil {
-		ec.fatal = &NondeterminismError{Seq: ec.seq, Key: key, Recorded: ec.byKey[key].Command, Issued: cmd, Reason: "key moved from recorded position"}
+	if h == nil || h.Seq != seq || h.Command != cmd || h.ActivityID != key {
+		if err := ec.validateMissing(c, h, explicit != ""); err != nil {
+			ec.Fail(err)
+			return nil, err
+		}
+		return c, nil
 	}
-	if ec.fatal != nil {
-		return nil, ec.fatal
+	c.Recorded, err = ec.stream.take(ec.ctx)
+	if err != nil {
+		return nil, ec.failRead(err)
 	}
+	ec.mu.Lock()
+	ec.replaying = h.HasData || h.EventType == backend.HistorySignalNone
 	if ec.replaying {
 		ec.cacheHits++
 	}
-	return &Command{Seq: ec.seq, Key: key, Recorded: row, name: cmd, execution: ec}, nil
+	ec.mu.Unlock()
+	return c, nil
+}
+
+// Matching rows already have unique keys. At a gap or mismatch, consult
+// the durable unique index. Live explicit keys can also collide with a
+// reservation made earlier in this attempt. Generated keys are positional.
+func (ec *ExecutionContext) validateMissing(c *Command, h *backend.HistoryEntry, explicit bool) error {
+	if h == nil && !explicit {
+		return nil
+	}
+	s := ec.stream.s
+	point := s.point()
+	if explicit && !ec.queryMode {
+		point.Revision = backend.CurrentRevision
+	}
+	other, err := s.reader.ReplayKey(ec.ctx, point, c.Key)
+	if err != nil {
+		return ec.failRead(err)
+	}
+	if other != nil && other.Seq > 0 && other.Seq < c.Seq {
+		return backend.ErrHistoryKeyConflict
+	}
+	if h != nil && h.Seq == c.Seq {
+		return &NondeterminismError{Seq: c.Seq, Key: c.Key, Recorded: h.Command, Issued: c.name, Reason: "command or key changed at recorded position"}
+	}
+	if other != nil && other.Seq > 0 {
+		return &NondeterminismError{Seq: c.Seq, Key: c.Key, Recorded: other.Command, Issued: c.name, Reason: "key moved from recorded position"}
+	}
+	return nil
 }
 
 // Position is the most recently issued command position.
@@ -170,30 +203,21 @@ func (ec *ExecutionContext) Position() int64 { ec.mu.Lock(); defer ec.mu.Unlock(
 func (ec *ExecutionContext) Replaying() bool { ec.mu.Lock(); defer ec.mu.Unlock(); return ec.replaying }
 
 func (ec *ExecutionContext) checkLeftover() error {
-	ec.mu.Lock()
-	defer ec.mu.Unlock()
-	if ec.fatal != nil {
-		return ec.fatal
+	if err := ec.Fatal(); err != nil || ec.stream == nil {
+		return err
 	}
-	if ec.seq < ec.maxRecordedSeq {
-		row := ec.bySeq[ec.seq+1]
-		if row == nil {
-			// S7a can contain gaps after a swallowed empty receive.
-			for seq, recorded := range ec.bySeq {
-				if seq > ec.seq && (row == nil || seq < row.Seq) {
-					row = recorded
-				}
-			}
-		}
-		if row != nil {
-			ec.fatal = &NondeterminismError{Seq: row.Seq, Key: row.ActivityID, Recorded: row.Command, Reason: "execution stopped before recorded command"}
-		}
+	row, err := ec.stream.peek(ec.ctx)
+	if err != nil {
+		return ec.failRead(err)
 	}
-	return ec.fatal
+	if row != nil {
+		return &NondeterminismError{Seq: row.Seq, Key: row.ActivityID, Recorded: row.Command, Reason: "execution stopped before recorded command"}
+	}
+	return ec.Fatal()
 }
 
 // ReserveActivity atomically reserves the command and durable activity input.
-func (c *Command) ReserveActivity(ctx context.Context, task *storage.ActivityTask) error {
+func (c *Command) ReserveActivity(ctx context.Context, task *backend.ActivityTask) error {
 	ec := c.execution
 	if err := ec.Check(); err != nil {
 		return err
@@ -241,6 +265,26 @@ func (ec *ExecutionContext) InstanceID() string {
 	return ec.instanceID
 }
 
+// A storage failure is sticky even when user code ignores a diagnostic
+// read error. It is never evidence of a changed workflow.
+func (ec *ExecutionContext) failRead(err error) error {
+	ec.mu.Lock()
+	defer ec.mu.Unlock()
+	if ec.readErr == nil {
+		ec.readErr = fmt.Errorf("failed to load history: %w", err)
+	}
+	if ec.fatal == nil {
+		ec.fatal = ec.readErr
+	}
+	return ec.readErr
+}
+
+func (ec *ExecutionContext) readFailure() error {
+	ec.mu.Lock()
+	defer ec.mu.Unlock()
+	return ec.readErr
+}
+
 // Fail marks an execution as failed even if workflow code catches the error.
 func (ec *ExecutionContext) Fail(err error) {
 	ec.mu.Lock()
@@ -258,7 +302,7 @@ func (ec *ExecutionContext) Fatal() error {
 }
 
 // Storage returns the storage interface for advanced use cases.
-func (ec *ExecutionContext) Storage() storage.Storage {
+func (ec *ExecutionContext) Storage() backend.Store {
 	if ec.engine == nil {
 		return nil
 	}
@@ -288,9 +332,9 @@ func (e *Engine) Run(ctx context.Context, instanceID string, runner WorkflowRunn
 		return nil
 	}
 	x := &Execution{fence: f, clk: clk, grantedAt: t0, ttl: e.lease.TTL, margin: e.lease.Margin}
-	ctx = storage.ContextWithFence(ctx, f)
-	ctx = storage.ContextWithCommitCheck(ctx, x.Check)
-	ctx = storage.ContextWithFenceRejection(ctx, x.reject)
+	ctx = backend.ContextWithFence(ctx, f)
+	ctx = backend.ContextWithCommitCheck(ctx, x.Check)
+	ctx = backend.ContextWithFenceRejection(ctx, x.reject)
 	renewCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go x.keepAlive(renewCtx, e.storage, e.lease.RenewInterval, done)
@@ -303,7 +347,7 @@ func (e *Engine) Run(ctx context.Context, instanceID string, runner WorkflowRunn
 	if ctx.Err() != nil {
 		err = errors.Join(err, ErrLeaseLost)
 	}
-	if !x.closed && !errors.Is(err, storage.ErrFenced) {
+	if !x.closed && !errors.Is(err, backend.ErrFenced) {
 		releaseCtx, cancelRelease := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		releaseErr := e.storage.ReleaseLease(releaseCtx, f, err != nil)
 		cancelRelease()
@@ -315,52 +359,19 @@ func (e *Engine) Run(ctx context.Context, instanceID string, runner WorkflowRunn
 }
 
 // executeWorkflow executes or replays a workflow.
-func (e *Engine) executeWorkflow(ctx context.Context, instanceID string, runner WorkflowRunner, f storage.Fence, x *Execution) error {
-	instance, err := e.storage.GetInstance(ctx, instanceID)
+func (e *Engine) executeWorkflow(ctx context.Context, instanceID string, runner WorkflowRunner, f backend.Fence, x *Execution) error {
+	snapshot, err := OpenSnapshot(ctx, e.storage, instanceID)
 	if err != nil {
 		return fmt.Errorf("failed to load workflow metadata: %w", err)
 	}
-	if instance == nil {
-		return storage.ErrInstanceNotFound
+	if snapshot == nil {
+		return backend.ErrInstanceNotFound
 	}
-	// Load history using iterator (streams from storage in batches)
-	iter := storage.NewHistoryIterator(ctx, e.storage, instanceID, &storage.HistoryIteratorOptions{
-		BatchSize: 1000,
-	})
-	defer func() { _ = iter.Close() }()
-
-	// Keep raw rows even when their payload is invalid JSON. The typed caller
-	// must fail decoding rather than treating a corrupt result as unrecorded.
-
+	instance := snapshot.Instance
 	execCtx := NewExecutionContext(ctx, instanceID)
 	execCtx.engine, execCtx.fence, execCtx.execution = e, f, x
-	historyCount := 0
-	for {
-		event, ok := iter.Next()
-		if !ok {
-			break
-		}
-		if event.Seq == 0 {
-			continue
-		}
-		historyCount++
-		execCtx.deliveries[event.ActivityID] = event.DeliveredSeq
-		execCtx.byKey[event.ActivityID] = event
-		execCtx.bySeq[event.Seq] = event
-		if event.Seq > execCtx.maxRecordedSeq {
-			execCtx.maxRecordedSeq = event.Seq
-		}
-	}
-	if err := iter.Err(); err != nil {
-		return fmt.Errorf("failed to load history: %w", err)
-	}
-	positions, err := e.storage.DeliveredSignals(ctx, instanceID)
-	if err != nil {
-		return fmt.Errorf("failed to load delivered signals: %w", err)
-	}
-	for _, p := range positions {
-		execCtx.signals[p.ID] = p
-	}
+	execCtx.stream = snapshot.stream(backend.Commands)
+	historyCount := int(snapshot.Commands)
 	isReplaying := historyCount > 0
 
 	startTime := time.Now()
@@ -398,16 +409,21 @@ func (e *Engine) executeWorkflow(ctx context.Context, instanceID string, runner 
 	} else {
 		<-co.exited
 	}
+	// A failed batch read is a storage failure. Release the lease for retry
+	// even if the workflow caught the error.
 	result, err := outcome.result, outcome.err
 	if fatal := execCtx.checkLeftover(); fatal != nil {
 		err = fatal
+	}
+	if readErr := execCtx.readFailure(); readErr != nil {
+		return readErr
 	}
 
 	duration := time.Since(startTime)
 	if checkErr := x.Check(); checkErr != nil {
 		err = checkErr
 	}
-	if errors.Is(err, storage.ErrFenced) || errors.Is(err, ErrLeaseLost) || ctx.Err() != nil {
+	if errors.Is(err, backend.ErrFenced) || errors.Is(err, ErrLeaseLost) || ctx.Err() != nil {
 		return errors.Join(err, ctx.Err())
 	}
 
@@ -421,38 +437,38 @@ func (e *Engine) executeWorkflow(ctx context.Context, instanceID string, runner 
 			err = fmt.Errorf("failed to serialize result: %w", err)
 		}
 	}
-	status := storage.StatusCompleted
-	var closeEvent *storage.HistoryEvent
-	var cancelledInstance *storage.WorkflowInstance
+	status := backend.StatusCompleted
+	var closeEvent *backend.HistoryEvent
+	var cancelledInstance *backend.WorkflowInstance
 	if err != nil {
-		status = storage.StatusFailed
+		status = backend.StatusFailed
 		if errors.Is(err, context.Canceled) {
 			requested, readErr := e.storage.IsCancelRequested(ctx, instanceID)
 			if readErr != nil {
 				return errors.Join(err, readErr)
 			}
 			if requested {
-				status = storage.StatusCancelled
+				status = backend.StatusCancelled
 				cancelledInstance, readErr = e.storage.GetInstance(ctx, instanceID)
 				if readErr != nil {
 					return errors.Join(err, readErr)
 				}
 				if cancelledInstance == nil {
-					return errors.Join(err, storage.ErrInstanceNotFound)
+					return errors.Join(err, backend.ErrInstanceNotFound)
 				}
 			}
 		}
-		eventType := storage.HistoryWorkflowFailed
-		if status == storage.StatusCancelled {
-			eventType = storage.HistoryWorkflowCancelled
+		eventType := backend.HistoryWorkflowFailed
+		if status == backend.StatusCancelled {
+			eventType = backend.HistoryWorkflowCancelled
 		}
-		closeEvent = &storage.HistoryEvent{InstanceID: instanceID, EventType: eventType, ActivityID: "$workflow_failed", Command: "close", EventData: e.codec.Encode(err), DataType: "json"}
+		closeEvent = &backend.HistoryEvent{InstanceID: instanceID, EventType: eventType, ActivityID: "$workflow_failed", Command: "close", EventData: e.codec.Encode(err), DataType: "json"}
 	}
 	if closeErr := e.storage.CloseInstance(ctx, f, status, resultData, closeEvent); closeErr != nil {
 		return errors.Join(err, closeErr)
 	}
 	x.closed = true
-	if status == storage.StatusCancelled {
+	if status == backend.StatusCancelled {
 		e.hooks.OnWorkflowCancelled(ctx, hooks.WorkflowCancelledInfo{InstanceID: instanceID, WorkflowName: cancelledInstance.WorkflowName, Reason: cancelledInstance.CancelReason, Duration: time.Since(cancelledInstance.StartedAt)})
 		return err
 	}
@@ -483,7 +499,7 @@ func (e *Engine) executeWorkflow(ctx context.Context, instanceID string, runner 
 }
 
 // Fence returns the token for this execution's guarded writes.
-func (ec *ExecutionContext) Fence() *storage.Fence {
+func (ec *ExecutionContext) Fence() *backend.Fence {
 	if ec.queryMode {
 		return nil
 	}

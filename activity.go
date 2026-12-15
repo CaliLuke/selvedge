@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
-	"github.com/CaliLuke/selvedge/internal/storage"
 	"github.com/CaliLuke/selvedge/retry"
 )
 
@@ -110,16 +110,15 @@ func (a *Activity[I, O]) ExecuteAsync(ctx *WorkflowContext, input I, opts ...Exe
 	ctx.scope.track(cmd.Key, "activity:"+a.name, "activity")
 	future := &Future[O]{exec: ctx.execCtx, scope: ctx.scope, key: cmd.Key, command: "activity:" + a.name}
 	if ctx.scope.locallyCancelled() && cmd.Recorded == nil {
-		row, err := ctx.execCtx.Storage().RecordHistory(ctx.Context(), ctx.execCtx.Fence(), scopeCancelledEvent(ctx, cmd.Key, future.command, cmd.Seq, storage.HistoryActivityCancelled))
+		row, err := ctx.execCtx.Storage().RecordHistory(ctx.Context(), ctx.execCtx.Fence(), scopeCancelledEvent(ctx, cmd.Key, future.command, cmd.Seq, backend.HistoryActivityCancelled))
 		if err != nil {
 			ctx.execCtx.Fail(err)
 			return nil, err
 		}
-		ctx.execCtx.ApplyDelivery(row.DeliveredSeq, storage.DeliveryBatch{HistoryKeys: []string{cmd.Key}})
 		future.readOutcome(row)
 		return future, nil
 	}
-	if cmd.Recorded != nil && cmd.Recorded.EventType == storage.HistoryActivityCancelled && ctx.scope.locallyCancelled() {
+	if cmd.Recorded != nil && cmd.Recorded.EventType == backend.HistoryActivityCancelled && ctx.scope.locallyCancelled() {
 		future.readOutcome(cmd.Recorded)
 		return future, nil
 	}
@@ -144,7 +143,7 @@ func (a *Activity[I, O]) ExecuteAsync(ctx *WorkflowContext, input I, opts ...Exe
 			})
 		}
 	} else if event == nil {
-		if err := cmd.ReserveActivity(ctx.Context(), &storage.ActivityTask{InstanceID: ctx.InstanceID(), ActivityName: a.name, InputData: payload, Queue: resolved.Queue, Options: recordedOptions, MaxAttempts: resolved.RetryPolicy.MaxAttempts, ScheduleToStartMS: activityMillis(resolved.ScheduleToStartTimeout), StartToCloseMS: activityMillis(resolved.StartToCloseTimeout), HeartbeatTimeoutMS: activityMillis(resolved.HeartbeatTimeout)}); err != nil {
+		if err := cmd.ReserveActivity(ctx.Context(), &backend.ActivityTask{InstanceID: ctx.InstanceID(), ActivityName: a.name, InputData: payload, Queue: resolved.Queue, Options: recordedOptions, MaxAttempts: resolved.RetryPolicy.MaxAttempts, ScheduleToStartMS: activityMillis(resolved.ScheduleToStartTimeout), StartToCloseMS: activityMillis(resolved.StartToCloseTimeout), HeartbeatTimeoutMS: activityMillis(resolved.HeartbeatTimeout)}); err != nil {
 			return nil, err
 		}
 		ctx.app.wakeActivityWorkers()

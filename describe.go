@@ -5,17 +5,17 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/CaliLuke/selvedge/internal/storage"
+	"github.com/CaliLuke/selvedge/backend"
 )
 
 // WorkflowStatus is the durable state of a workflow instance.
-type WorkflowStatus = storage.WorkflowStatus
+type WorkflowStatus = backend.WorkflowStatus
 
 const (
-	StatusRunning   = storage.StatusRunning
-	StatusCompleted = storage.StatusCompleted
-	StatusFailed    = storage.StatusFailed
-	StatusCancelled = storage.StatusCancelled
+	StatusRunning   = backend.StatusRunning
+	StatusCompleted = backend.StatusCompleted
+	StatusFailed    = backend.StatusFailed
+	StatusCancelled = backend.StatusCancelled
 )
 
 // WorkflowDescription exposes durable status and parent metadata.
@@ -31,11 +31,11 @@ type WorkflowDescription struct {
 
 // Describe reads status and cancellation metadata from one consistent snapshot.
 func Describe(ctx context.Context, app *App, instanceID string) (*WorkflowDescription, error) {
-	store := app.Storage()
+	store := app.Backend()
 	if app.closed.Load() || store == nil {
 		return nil, ErrAppNotStarted
 	}
-	snapshot, err := store.ReadSnapshot(ctx, instanceID)
+	snapshot, err := store.OpenReplay(ctx, instanceID)
 	if err != nil {
 		return nil, err
 	}

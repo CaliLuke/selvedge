@@ -144,17 +144,18 @@ err := selvedge.SetQueryHandler(ctx, "pending", func() (int, error) {
 count, err := selvedge.Query[int](ctx, app, instanceID, "pending")
 ```
 
-Each Query takes one consistent database snapshot and replays the workflow from
-its beginning. It stops before the first unrecorded command, blocking wait, or
+Each Query captures the workflow state and revision in one read. It replays
+from the beginning, loading command headers and recorded values in [bounded batches](backends.md#how-replay-reads-history). It stops before the first unrecorded command, blocking wait, or
 other storage action that requires live state. The selected handler runs before
 that replay closes. Each query therefore costs one full replay. Answers are not
 recorded. A later query can reach a later position and return a different answer.
 
 In-memory SQLite databases (`":memory:"` with shared cache) do not use WAL.
-A snapshot on these databases blocks writers for the duration of its read transaction.
+Writers can block during an individual read. The reader releases
+the connection before running workflow code or the query handler.
 
 Handlers can read local values, Pending, and activity, timer, or child IsReady.
-These reads use the delivered view at the replay position. Arrived events stay
+These lookups use the captured revision and the current replay position. Arrived events stay
 invisible until a recorded delivery makes them visible. A recorded Get can return
 without delivering other events.
 

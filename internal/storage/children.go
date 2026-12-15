@@ -7,34 +7,6 @@ import (
 	"errors"
 )
 
-const (
-	HistoryChildCompleted   HistoryEventType = "ChildCompleted"
-	HistoryChildFailed      HistoryEventType = "ChildFailed"
-	HistoryChildCancelled   HistoryEventType = "ChildCancelled"
-	HistoryChildStartFailed HistoryEventType = "ChildStartFailed"
-)
-
-// ChildReservation identifies the immutable child belonging to a command.
-type ChildReservation struct {
-	ChildID  string `json:"child_id"`
-	Workflow string `json:"workflow"`
-}
-
-// ChildCancel records an explicit cancel at Seq, or a Get observation at zero.
-// Record is the explicit child_cancel command; EventData is the cancellation envelope.
-type ChildCancel struct {
-	Seq                             int64
-	Record                          *HistoryEvent
-	ChildKey, ChildCommand, ChildID string
-	EventData                       []byte
-}
-
-// ChildManager atomically connects child instances to their parent's history.
-type ChildManager interface {
-	StartChild(context.Context, *Fence, int64, string, string, *WorkflowInstance) (*HistoryEvent, error)
-	CancelChild(context.Context, *Fence, *ChildCancel) (*HistoryEvent, error)
-}
-
 func startChild(ctx context.Context, s Storage, f *Fence, seq int64, key, cmd string, child *WorkflowInstance) (stored *HistoryEvent, err error) {
 	if f == nil {
 		return nil, rejectFence(ctx)

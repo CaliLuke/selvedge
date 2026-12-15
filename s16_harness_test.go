@@ -230,7 +230,7 @@ func s16TestHistoryExportPreservesMissingValues(t *testing.T, factory replayAppF
 				row.EventType = storage.HistoryActivityCompleted
 				row.EventData = []byte(`null`)
 			}
-			_, err := fixtureRecord(h.app.ctx, h.app.storage, row)
+			_, err := fixtureRecord(h.app.ctx, h.app.Storage(), row)
 			require.NoError(t, err)
 			exported, err := ExportHistory(h.app.ctx, h.app, id)
 			require.NoError(t, err)
@@ -260,7 +260,7 @@ func s16TestHistoryExportRetainsEventFields(t *testing.T, factory replayAppFacto
 		{InstanceID: id, Seq: 2, ActivityID: "later", Command: "receive:b", EventType: storage.HistorySignalReceived, EventData: []byte(`{"n":7}`), EventDataBinary: []byte{0, 255}, DataType: "json", ReservationData: []byte(`{"reserved":true}`), DeliveredSeq: 2},
 		{InstanceID: id, Seq: 1, ActivityID: "first", Command: "now", EventType: storage.HistoryNowRecorded, EventData: []byte(`"2026-10-12T00:00:00Z"`), DataType: "json", DeliveredSeq: 1},
 	} {
-		_, err := fixtureRecord(h.app.ctx, h.app.storage, row)
+		_, err := fixtureRecord(h.app.ctx, h.app.Storage(), row)
 		require.NoError(t, err)
 	}
 	_, err := h.app.storage.RequestCancel(h.app.ctx, id, "recorded reason")

@@ -20,7 +20,7 @@ func (s *shutdownNotifyStore) NotifyRunnable(ctx context.Context) { s.notified <
 
 func TestShutdownNotifiesThroughStorageWrapper(t *testing.T) {
 	h := newTypedReplayHarness(t, createTestApp)
-	notifier := &shutdownNotifyStore{Storage: h.app.storage, notified: make(chan error, 1)}
+	notifier := &shutdownNotifyStore{Storage: h.app.Storage(), notified: make(chan error, 1)}
 	h.app.storage = faultstore.New(notifier)
 	h.app.running = true
 	require.NoError(t, h.app.Shutdown(context.Background()))
@@ -36,7 +36,7 @@ func TestShutdownTimeoutNotifiesAfterWorkersFinish(t *testing.T) {
 	for _, callerCancelled := range []bool{false, true} {
 		t.Run(map[bool]string{false: "timeout", true: "cancelled"}[callerCancelled], func(t *testing.T) {
 			h := newTypedReplayHarness(t, createTestApp, WithShutdownTimeout(time.Millisecond))
-			notifier := &shutdownNotifyStore{Storage: h.app.storage, notified: make(chan error, 1)}
+			notifier := &shutdownNotifyStore{Storage: h.app.Storage(), notified: make(chan error, 1)}
 			h.app.storage = notifier
 			h.app.running = true
 			h.app.wg.Add(1)

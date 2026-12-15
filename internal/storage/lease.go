@@ -9,31 +9,13 @@ import (
 	"time"
 )
 
-// ErrFenced means a write lacks the current instance lease token.
-var ErrFenced = errors.New("execution fenced out")
-
-// LeaseManager grants a distinct token to each execution using the store clock.
-type LeaseManager interface {
-	// AcquireLease grants a fresh epoch to a runnable unowned instance or an instance with an expired lease.
-	AcquireLease(context.Context, string, string, time.Duration) (Fence, bool, error)
-	// RenewLease extends an unexpired matching lease using the store clock.
-	RenewLease(context.Context, Fence, time.Duration) (bool, error)
-	// ReleaseLease clears a matching lease and preserves pending input; runnable also requests another dispatch.
-	ReleaseLease(context.Context, Fence, bool) error
-	// MarkRunnable marks a running instance for dispatch without changing ownership.
-	MarkRunnable(context.Context, string) error
-	// FindDispatchable lists runnable unowned instances and instances with expired leases.
-	// A nil name filter includes all workflows; a non-nil empty filter includes none.
-	FindDispatchable(context.Context, int, ...string) ([]string, error)
-}
-
 type leaseStore struct {
 	Storage
 	driver Driver
 }
 
 // AcquireLease grants a fresh epoch to a runnable unowned instance or an instance with an expired lease.
-func (s leaseStore) AcquireLease(ctx context.Context, id, owner string, ttl time.Duration) (Fence, bool, error) {
+func (s leaseStore) AcquireLease(ctx context.Context, id, owner string, ttl time.Duration) (token Fence, acquired bool, acquireErr error) {
 	f := Fence{InstanceID: id, Owner: owner}
 	if owner == "" || leaseMillis(ttl) <= 0 {
 		return f, false, fmt.Errorf("lease requires an owner and positive millisecond TTL")
@@ -125,7 +107,7 @@ func (s leaseStore) FindDispatchable(ctx context.Context, limit int, workflowNam
 }
 
 // AcquireLease grants a fresh epoch to a runnable unowned instance or an instance with an expired lease.
-func (s *SQLiteStorage) AcquireLease(ctx context.Context, id, owner string, ttl time.Duration) (Fence, bool, error) {
+func (s *SQLiteStorage) AcquireLease(ctx context.Context, id, owner string, ttl time.Duration) (token Fence, acquired bool, acquireErr error) {
 	return (leaseStore{s, s.driver}).AcquireLease(ctx, id, owner, ttl)
 }
 
@@ -150,7 +132,7 @@ func (s *SQLiteStorage) FindDispatchable(ctx context.Context, limit int, workflo
 }
 
 // AcquireLease grants a fresh epoch to a runnable unowned instance or an instance with an expired lease.
-func (s *PostgresStorage) AcquireLease(ctx context.Context, id, owner string, ttl time.Duration) (Fence, bool, error) {
+func (s *PostgresStorage) AcquireLease(ctx context.Context, id, owner string, ttl time.Duration) (token Fence, acquired bool, acquireErr error) {
 	return (leaseStore{s, s.driver}).AcquireLease(ctx, id, owner, ttl)
 }
 

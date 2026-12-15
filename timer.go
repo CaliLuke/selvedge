@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // Timer is a durable timer tied to its issuing workflow execution.
@@ -16,7 +16,7 @@ type Timer struct {
 	scope    *cancelScope
 	exec     *replay.ExecutionContext
 	key      string
-	row      *storage.HistoryEvent
+	row      *backend.HistoryEvent
 	observed bool
 	value    time.Time
 	err      error
@@ -45,34 +45,28 @@ func NewTimer(ctx *WorkflowContext, d time.Duration, opts ...SleepOption) (*Time
 	row := cmd.Recorded
 	switch {
 	case row == nil && ctx.scope.locallyCancelled():
-		row, err = ctx.execCtx.Storage().RecordHistory(ctx.Context(), ctx.execCtx.Fence(), scopeCancelledEvent(ctx, cmd.Key, "sleep", cmd.Seq, storage.HistoryTimerCancelled))
+		row, err = ctx.execCtx.Storage().RecordHistory(ctx.Context(), ctx.execCtx.Fence(), scopeCancelledEvent(ctx, cmd.Key, "sleep", cmd.Seq, backend.HistoryTimerCancelled))
 	case row == nil && d <= 0:
 		row, err = ctx.execCtx.Storage().RecordHistory(ctx.Context(), ctx.execCtx.Fence(), immediateTimerEvent(ctx.InstanceID(), cmd.Key, cmd.Seq, workflowTime(ctx).Add(d)))
-	case row == nil || row.EventData == nil:
-		row, err = ctx.execCtx.Storage().ReserveTimer(ctx.Context(), ctx.execCtx.Fence(), cmd.Seq, &storage.TimerSubscription{InstanceID: ctx.InstanceID(), TimerID: cmd.Key, ActivityID: cmd.Key, ExpiresAt: workflowTime(ctx).Add(d)})
+	case row == nil || row.EventData == nil && !ctx.execCtx.QueryMode():
+		row, err = ctx.execCtx.Storage().ReserveTimer(ctx.Context(), ctx.execCtx.Fence(), cmd.Seq, &backend.TimerSubscription{InstanceID: ctx.InstanceID(), TimerID: cmd.Key, ActivityID: cmd.Key, ExpiresAt: workflowTime(ctx).Add(d)})
 	}
 	if err != nil {
 		ctx.execCtx.Fail(err)
 		return nil, err
 	}
-	if row.EventType == storage.HistoryTimerCancelled && row.ReservationData == nil {
-		if row.DeliveredSeq != 0 {
-			ctx.execCtx.ApplyDelivery(row.DeliveredSeq, storage.DeliveryBatch{HistoryKeys: []string{cmd.Key}})
-		}
+	if row.EventType == backend.HistoryTimerCancelled && row.ReservationData == nil {
 		return &Timer{exec: ctx.execCtx, scope: ctx.scope, key: cmd.Key, row: row}, nil
 	}
-	var expiry storage.SleepReservation
+	var expiry backend.SleepReservation
 	if row.ReservationData != nil {
 		err = json.Unmarshal(row.ReservationData, &expiry)
 	} else {
-		expiry, err = decodeRecorded[storage.SleepReservation](row)
+		expiry, err = decodeRecorded[backend.SleepReservation](row)
 	}
 	if err != nil {
 		ctx.execCtx.Fail(err)
 		return nil, err
-	}
-	if row.DeliveredSeq != 0 {
-		ctx.execCtx.ApplyDelivery(row.DeliveredSeq, storage.DeliveryBatch{HistoryKeys: []string{cmd.Key}})
 	}
 	if h := ctx.Hooks(); h != nil {
 		h.OnTimerStart(ctx.Context(), hooks.TimerStartInfo{InstanceID: ctx.InstanceID(), WorkflowName: ctx.WorkflowName(), TimerID: cmd.Key, ExpiresAt: expiry.ExpiresAt})
@@ -80,9 +74,9 @@ func NewTimer(ctx *WorkflowContext, d time.Duration, opts ...SleepOption) (*Time
 	return &Timer{exec: ctx.execCtx, scope: ctx.scope, key: cmd.Key, row: row}, nil
 }
 
-func immediateTimerEvent(instanceID, key string, seq int64, expiresAt time.Time) *storage.HistoryEvent {
-	data, _ := json.Marshal(storage.SleepReservation{ExpiresAt: expiresAt})
-	return &storage.HistoryEvent{InstanceID: instanceID, ActivityID: key, Seq: seq, Command: "sleep", EventType: storage.HistoryTimerExpired, EventData: data, DataType: "json"}
+func immediateTimerEvent(instanceID, key string, seq int64, expiresAt time.Time) *backend.HistoryEvent {
+	data, _ := json.Marshal(backend.SleepReservation{ExpiresAt: expiresAt})
+	return &backend.HistoryEvent{InstanceID: instanceID, ActivityID: key, Seq: seq, Command: "sleep", EventType: backend.HistoryTimerExpired, EventData: data, DataType: "json"}
 }
 
 // Key returns the history key assigned at issue time.
@@ -113,7 +107,7 @@ func (t *Timer) Get(ctx *WorkflowContext) (time.Time, error) {
 			return time.Time{}, err
 		}
 		row := t.row
-		if row == nil || row.EventData == nil {
+		if row == nil || row.EventData == nil && !ctx.execCtx.QueryMode() {
 			row, err = ctx.Storage().GetHistoryEvent(ctx.Context(), ctx.InstanceID(), t.key)
 		}
 		if err != nil {
@@ -129,7 +123,7 @@ func (t *Timer) Get(ctx *WorkflowContext) (time.Time, error) {
 			return time.Time{}, err
 		}
 		if cancellation != nil {
-			row, err = ctx.execCtx.Storage().SetHistoryValueIfNull(ctx.Context(), ctx.execCtx.Fence(), ctx.InstanceID(), t.key, "sleep", storage.HistoryTimerCancelled, encodeError(cancellation))
+			row, err = ctx.execCtx.Storage().SetHistoryValueIfNull(ctx.Context(), ctx.execCtx.Fence(), ctx.InstanceID(), t.key, "sleep", backend.HistoryTimerCancelled, encodeError(cancellation))
 			if err != nil {
 				ctx.execCtx.Fail(err)
 				return time.Time{}, err
@@ -142,12 +136,12 @@ func (t *Timer) Get(ctx *WorkflowContext) (time.Time, error) {
 	}
 }
 
-func (t *Timer) outcome(ctx *WorkflowContext, row *storage.HistoryEvent) (time.Time, error) {
+func (t *Timer) outcome(ctx *WorkflowContext, row *backend.HistoryEvent) (time.Time, error) {
 	t.observed = true
 	switch row.EventType {
-	case storage.HistoryTimerExpired:
+	case backend.HistoryTimerExpired:
 		t.value, t.err = observedTimerExpiry(ctx, row)
-	case storage.HistoryTimerCancelled:
+	case backend.HistoryTimerCancelled:
 		t.err = replayRecordedError(ctx, row)
 	default:
 		t.err = fmt.Errorf("internal timer outcome %s at %s", row.EventType, t.key)
@@ -156,8 +150,8 @@ func (t *Timer) outcome(ctx *WorkflowContext, row *storage.HistoryEvent) (time.T
 	return t.value, t.err
 }
 
-func observedTimerExpiry(ctx *WorkflowContext, row *storage.HistoryEvent) (time.Time, error) {
-	value, err := decodeRecorded[storage.SleepReservation](row)
+func observedTimerExpiry(ctx *WorkflowContext, row *backend.HistoryEvent) (time.Time, error) {
+	value, err := decodeRecorded[backend.SleepReservation](row)
 	if err != nil {
 		ctx.execCtx.Fail(err)
 		return time.Time{}, err

@@ -208,7 +208,7 @@ func s16TestReplayHarnessCommandCatalogue(t *testing.T, factory replayAppFactory
 			if kind == "close_pending" {
 				require.Nil(t, history.Events[0].Data)
 				var status string
-				require.NoError(t, h.app.storage.DB().QueryRow(`SELECT status FROM workflow_activity_tasks WHERE instance_id=$1`, id).Scan(&status))
+				require.NoError(t, h.app.Storage().DB().QueryRow(`SELECT status FROM workflow_activity_tasks WHERE instance_id=$1`, id).Scan(&status))
 				require.Equal(t, "cancelled", status)
 			}
 			if kind == "await_precheck" {

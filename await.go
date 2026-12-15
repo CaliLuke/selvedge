@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // Await waits until cond is true in the delivered view. Predicates must be
@@ -53,7 +53,7 @@ func Await(ctx *WorkflowContext, cond func() bool) error {
 			History int `json:"history"`
 			Signals int `json:"signals"`
 		}{len(batch.HistoryKeys), len(batch.Signals)})
-		row, err := commitObservation(ctx, &storage.ObservationCommit{Seq: cmd.Seq, Batch: batch, Record: &storage.HistoryEvent{InstanceID: ctx.InstanceID(), Seq: cmd.Seq, ActivityID: cmd.Key, Command: "await", EventType: storage.HistoryAwaitCompleted, EventData: data, DataType: "json"}})
+		row, err := commitObservation(ctx, &backend.ObservationCommit{Seq: cmd.Seq, Batch: batch, Record: &backend.HistoryEvent{InstanceID: ctx.InstanceID(), Seq: cmd.Seq, ActivityID: cmd.Key, Command: "await", EventType: backend.HistoryAwaitCompleted, EventData: data, DataType: "json"}})
 		if err != nil {
 			return err
 		}
@@ -65,7 +65,7 @@ func Await(ctx *WorkflowContext, cond func() bool) error {
 		return err
 	}
 	if cancellation != nil {
-		row, err := commitObservation(ctx, &storage.ObservationCommit{Seq: cmd.Seq, DeliverAll: true, Record: &storage.HistoryEvent{InstanceID: ctx.InstanceID(), Seq: cmd.Seq, ActivityID: cmd.Key, Command: "await", EventType: storage.HistoryAwaitCancelled, EventData: encodeError(cancellation), DataType: "json"}})
+		row, err := commitObservation(ctx, &backend.ObservationCommit{Seq: cmd.Seq, DeliverAll: true, Record: &backend.HistoryEvent{InstanceID: ctx.InstanceID(), Seq: cmd.Seq, ActivityID: cmd.Key, Command: "await", EventType: backend.HistoryAwaitCancelled, EventData: encodeError(cancellation), DataType: "json"}})
 		if err != nil {
 			return err
 		}
@@ -73,11 +73,11 @@ func Await(ctx *WorkflowContext, cond func() bool) error {
 	}
 	return ec.Yield(replay.Wait{Seq: cmd.Seq, Key: cmd.Key, Kind: replay.WaitAwait})
 }
-func awaitOutcome(ctx *WorkflowContext, row *storage.HistoryEvent) error {
-	if row.EventType == storage.HistoryAwaitCancelled {
+func awaitOutcome(ctx *WorkflowContext, row *backend.HistoryEvent) error {
+	if row.EventType == backend.HistoryAwaitCancelled {
 		return replayRecordedError(ctx, row)
 	}
-	if row.EventType != storage.HistoryAwaitCompleted {
+	if row.EventType != backend.HistoryAwaitCompleted {
 		err := errors.New("invalid recorded Await observation")
 		ctx.execCtx.Fail(err)
 		return err
@@ -92,17 +92,12 @@ func awaitOutcome(ctx *WorkflowContext, row *storage.HistoryEvent) error {
 	return err
 }
 
-// commitObservation updates the local view only after the fenced transaction is
-// acknowledged. A lost acknowledgement ends the run; replay reloads durable tags.
-func commitObservation(ctx *WorkflowContext, c *storage.ObservationCommit) (*storage.HistoryEvent, error) {
+// commitObservation publishes delivery and consumption positions atomically.
+func commitObservation(ctx *WorkflowContext, c *backend.ObservationCommit) (*backend.HistoryEvent, error) {
 	r, err := ctx.execCtx.Storage().CommitObservation(ctx.Context(), ctx.execCtx.Fence(), c)
 	if err != nil {
 		ctx.execCtx.Fail(err)
 		return nil, err
-	}
-	ctx.execCtx.ApplyDelivery(c.Seq, r.Delivered)
-	if c.Consume != nil {
-		ctx.execCtx.ConsumeDeliveredSignal(c.Consume.ID, c.Seq)
 	}
 	return r.Stored, nil
 }

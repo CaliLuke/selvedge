@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // Future is an activity outcome tied to the workflow execution that issued it.
@@ -24,7 +24,7 @@ type Future[O any] struct {
 // Key returns the history key assigned when the activity was issued.
 func (f *Future[O]) Key() string { return f.key }
 
-func (f *Future[O]) readOutcome(row *storage.HistoryEvent) {
+func (f *Future[O]) readOutcome(row *backend.HistoryEvent) {
 	f.value, f.err = decodeActivityOutcome[O](row)
 	f.ready = true
 }
@@ -89,7 +89,7 @@ func (f *Future[O]) Get(ctx *WorkflowContext) (O, error) {
 			attempted = true
 			if task != nil {
 				err = ctx.app.runActivityTask(ctx.Context(), ctx.execCtx.Storage(), task, ctx.execCtx.CheckLease)
-				if err != nil && !errors.Is(err, storage.ErrFenced) && !errors.Is(err, errClaimLost) {
+				if err != nil && !errors.Is(err, backend.ErrFenced) && !errors.Is(err, errClaimLost) {
 					ctx.execCtx.Fail(err)
 					return zero, err
 				}
@@ -103,6 +103,6 @@ func (f *Future[O]) Get(ctx *WorkflowContext) (O, error) {
 }
 
 // IsReady reports a delivered or previously observed outcome. It consumes no
-// position and performs no I/O. Use only on the workflow coroutine, including
+// position using an indexed read. Use only on the workflow coroutine, including
 // Await predicates; off-coroutine calls are unsupported and not detected.
 func (f *Future[O]) IsReady() bool { return f.observed || f.exec.Delivered(f.key) }

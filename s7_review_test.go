@@ -30,7 +30,7 @@ func testLeftoverHistoryGapFailsWithoutPanic(t *testing.T, factory replayAppFact
 			w := DefineWorkflow("gap", func(*WorkflowContext, string) (string, error) { return "done", nil })
 			id := seedErrorWorkflow(t, h, w)
 			for _, seq := range tc.positions {
-				_, err := fixtureRecord(h.app.ctx, h.app.storage, &storage.HistoryEvent{Seq: seq, InstanceID: id, ActivityID: fmt.Sprintf("#%d", seq), Command: "activity:A", EventType: storage.HistoryActivityCompleted, EventData: []byte(`"recorded"`), DataType: "json"})
+				_, err := fixtureRecord(h.app.ctx, h.app.Storage(), &storage.HistoryEvent{Seq: seq, InstanceID: id, ActivityID: fmt.Sprintf("#%d", seq), Command: "activity:A", EventType: storage.HistoryActivityCompleted, EventData: []byte(`"recorded"`), DataType: "json"})
 				require.NoError(t, err)
 			}
 			var runErr error
@@ -68,7 +68,7 @@ func TestUnfilledActivityRecoveryRunsLive(t *testing.T) {
 func testUnfilledActivityRecoveryRunsLive(t *testing.T, factory replayAppFactory) {
 	observed := &recoveryReplayHooks{}
 	h := newTypedReplayHarness(t, factory, WithHooks(observed))
-	fs := faultstore.New(h.app.storage)
+	fs := faultstore.New(h.app.Storage())
 	h.app.engine = replay.NewEngine(fs, h.app.hooks, "recovery", errorCodec{})
 	calls := 0
 	activity := DefineActivity("A", func(context.Context, string) (string, error) { calls++; return "done", nil })

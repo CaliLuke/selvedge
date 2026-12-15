@@ -143,8 +143,9 @@ Await's candidate batch. A never-true predicate parks the instance and costs one
 replay per input. Nil predicates and invalid Pending channels fail the run.
 
 Use IsReady and Pending only on the workflow coroutine, including inside Await
-predicates. Off-coroutine calls to these pure reads are unsupported and are not
-detected.
+predicates. They can perform indexed storage reads. A failed lookup stops the
+attempt before the next observation is committed. Off-coroutine calls are
+unsupported and are not detected.
 
 ## Child workflows
 

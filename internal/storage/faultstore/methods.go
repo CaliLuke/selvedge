@@ -8,7 +8,7 @@ import (
 )
 
 // AcquireLease delegates to storage with before/after fault hooks and call recording.
-func (s *Store) AcquireLease(ctx context.Context, id, owner string, ttl time.Duration) (storage.Fence, bool, error) {
+func (s *Store) AcquireLease(ctx context.Context, id, owner string, ttl time.Duration) (token storage.Fence, acquired bool, acquireErr error) {
 	if err := s.before(ctx, "AcquireLease"); err != nil {
 		return storage.Fence{}, false, err
 	}
@@ -188,7 +188,7 @@ func (s *Store) GetHistoryEvent(ctx context.Context, id, key string) (*storage.H
 }
 
 // GetHistoryPaginated delegates to storage with before/after fault hooks and call recording.
-func (s *Store) GetHistoryPaginated(ctx context.Context, id string, afterID int64, limit int) ([]*storage.HistoryEvent, bool, error) {
+func (s *Store) GetHistoryPaginated(ctx context.Context, id string, afterID int64, limit int) (page []*storage.HistoryEvent, moreAvailable bool, readErr error) {
 	if err := s.before(ctx, "GetHistoryPaginated"); err != nil {
 		return nil, false, err
 	}

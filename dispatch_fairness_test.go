@@ -54,7 +54,7 @@ func TestDispatcherSelectionUsesOneQuery(t *testing.T) {
 
 func testDispatcherSelectionUsesOneQuery(t *testing.T, factory replayAppFactory) {
 	h := mixedFleetHarness(t, factory)
-	fs := faultstore.New(h.app.storage)
+	fs := faultstore.New(h.app.Storage())
 	h.app.storage = fs
 	// End the poll after selection so execution SQL cannot affect its query budget.
 	fs.After = func(_ context.Context, method string) error {

@@ -313,7 +313,7 @@ func s13ConcurrentSenders(t *testing.T, factory replayAppFactory) {
 			require.NoError(t, err)
 		}
 	}
-	rows, err := client.storage.DB().Query("SELECT payload FROM workflow_signals WHERE instance_id=$1 AND channel='go' ORDER BY id", id)
+	rows, err := client.Storage().DB().Query("SELECT payload FROM workflow_signals WHERE instance_id=$1 AND channel='go' ORDER BY id", id)
 	require.NoError(t, err)
 	expected := make([]s13OrderedSignal, 0, 400)
 	next := make([]int, 8)

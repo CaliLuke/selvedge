@@ -106,6 +106,6 @@ func s13SeparateChannels(t *testing.T, factory replayAppFactory) {
 	require.NoError(t, result.Error)
 	require.Equal(t, []s13Signals{expected, {}}, result.Output)
 	var pending int
-	require.NoError(t, client.storage.DB().QueryRow("SELECT count(*) FROM workflow_signals WHERE consumed_key IS NULL").Scan(&pending))
+	require.NoError(t, client.Storage().DB().QueryRow("SELECT count(*) FROM workflow_signals WHERE consumed_key IS NULL").Scan(&pending))
 	require.Zero(t, pending)
 }

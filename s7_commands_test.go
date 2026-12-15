@@ -45,7 +45,7 @@ func testKeysFollowIssueOrderAcrossCommands(t *testing.T, factory replayAppFacto
 	for i, row := range rows {
 		require.Equal(t, fmt.Sprintf("#%d", i+1), row.ActivityID)
 		var seq int64
-		require.NoError(t, h.app.storage.DB().QueryRow("SELECT seq FROM workflow_history WHERE id=$1", row.ID).Scan(&seq))
+		require.NoError(t, h.app.Storage().DB().QueryRow("SELECT seq FROM workflow_history WHERE id=$1", row.ID).Scan(&seq))
 		require.Equal(t, int64(i+1), seq)
 	}
 }
@@ -98,7 +98,7 @@ func testSleepUntilPastDeadlineKeepsCommandOrder(t *testing.T, factory replayApp
 		return "done", Sleep(ctx, time.Hour)
 	})
 	id := seedErrorWorkflow(t, h, w)
-	_, err := h.app.storage.DB().Exec("UPDATE workflow_instances SET input_data=$1 WHERE instance_id=$2", fmt.Sprintf("%q", deadline.Format(time.RFC3339Nano)), id)
+	_, err := h.app.Storage().DB().Exec("UPDATE workflow_instances SET input_data=$1 WHERE instance_id=$2", fmt.Sprintf("%q", deadline.Format(time.RFC3339Nano)), id)
 	require.NoError(t, err)
 	require.NoError(t, h.RunOnce(id))
 	rows, _, err := h.app.storage.GetHistoryPaginated(h.app.ctx, id, 0, 10)
@@ -136,7 +136,7 @@ func testIsReplayIsPerPosition(t *testing.T, factory replayAppFactory) {
 		return a.Execute(ctx, in)
 	})
 	id := seedErrorWorkflow(t, h, w)
-	_, err := fixtureRecord(h.app.ctx, h.app.storage, &storage.HistoryEvent{InstanceID: id, ActivityID: "first", Command: "activity:A", EventType: storage.HistoryActivityCompleted, EventData: []byte(`"ok"`), DataType: "json"})
+	_, err := fixtureRecord(h.app.ctx, h.app.Storage(), &storage.HistoryEvent{InstanceID: id, ActivityID: "first", Command: "activity:A", EventType: storage.HistoryActivityCompleted, EventData: []byte(`"ok"`), DataType: "json"})
 	require.NoError(t, err)
 	require.NoError(t, h.RunOnce(id))
 	require.Equal(t, []bool{true, false}, observed.replay)
@@ -198,7 +198,7 @@ func testS7ReplayMismatches(t *testing.T, factory replayAppFactory) {
 					event = storage.HistoryReserved
 					data = nil
 				}
-				_, err := fixtureRecord(h.app.ctx, h.app.storage, &storage.HistoryEvent{InstanceID: id, ActivityID: key, Command: command, EventType: event, EventData: data, ReservationData: []byte(`{"expires_at":"2099-01-01T00:00:00Z"}`), DataType: "json"})
+				_, err := fixtureRecord(h.app.ctx, h.app.Storage(), &storage.HistoryEvent{InstanceID: id, ActivityID: key, Command: command, EventType: event, EventData: data, ReservationData: []byte(`{"expires_at":"2099-01-01T00:00:00Z"}`), DataType: "json"})
 				require.NoError(t, err)
 			}
 			before, _, err := h.app.storage.GetHistoryPaginated(h.app.ctx, id, 0, 10)

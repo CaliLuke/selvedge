@@ -261,15 +261,7 @@ func (s *PostgresStorage) ListInstances(ctx context.Context, opts ListInstancesO
 	args := []any{}
 	argN := 1
 
-	// Handle both new and deprecated filter options
-	workflowFilter := opts.WorkflowNameFilter
-	if workflowFilter == "" {
-		workflowFilter = opts.WorkflowName // Deprecated field
-	}
-	statusFilter := opts.StatusFilter
-	if statusFilter == "" {
-		statusFilter = opts.Status // Deprecated field
-	}
+	workflowFilter, statusFilter := opts.Filters()
 
 	// Apply filters
 	if workflowFilter != "" {
@@ -379,7 +371,7 @@ func (s *PostgresStorage) ListInstances(ctx context.Context, opts ListInstancesO
 // GetHistoryPaginated retrieves history events with pagination.
 // Returns events with id > afterID, up to limit events.
 // Returns (events, hasMore, error).
-func (s *PostgresStorage) GetHistoryPaginated(ctx context.Context, instanceID string, afterID int64, limit int) ([]*HistoryEvent, bool, error) {
+func (s *PostgresStorage) GetHistoryPaginated(ctx context.Context, instanceID string, afterID int64, limit int) (page []*HistoryEvent, moreAvailable bool, readErr error) {
 	conn := s.getConn(ctx)
 	// Fetch one extra to check if there are more events
 	rows, err := conn.QueryContext(ctx, `

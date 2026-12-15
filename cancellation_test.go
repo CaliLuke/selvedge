@@ -57,7 +57,7 @@ func assertCancelledRun(t *testing.T, h *typedReplayHarness, id string) {
 	require.NoError(t, err)
 	require.Equal(t, storage.StatusCancelled, inst.Status)
 	var timers int
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT COUNT(*) FROM workflow_timer_subscriptions WHERE instance_id=$1", id).Scan(&timers))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT COUNT(*) FROM workflow_timer_subscriptions WHERE instance_id=$1", id).Scan(&timers))
 	require.Zero(t, timers)
 	result, err := GetWorkflowResult[string](h.app.ctx, h.app, id)
 	require.NoError(t, err)
@@ -209,7 +209,7 @@ func testCancelOutcomesTyped(t *testing.T, factory replayAppFactory) {
 	require.ErrorAs(t, CancelWorkflow(h.app.ctx, h.app, "unknown", ""), &missing)
 	var reason string
 	var requested bool
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT cancel_reason,cancel_requested_at IS NOT NULL FROM workflow_instances WHERE instance_id='running'").Scan(&reason, &requested))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT cancel_reason,cancel_requested_at IS NOT NULL FROM workflow_instances WHERE instance_id='running'").Scan(&reason, &requested))
 	require.Equal(t, "first", reason)
 	require.True(t, requested)
 }
@@ -373,9 +373,9 @@ func testCloseInstanceAtomic(t *testing.T, factory replayAppFactory) {
 	f, ok, err := s.AcquireLease(h.app.ctx, "lease", "closer", time.Minute)
 	require.NoError(t, err)
 	require.True(t, ok)
-	require.NoError(t, fixtureTimer(h.app.ctx, h.app.storage, &storage.TimerSubscription{InstanceID: "lease", TimerID: "pause", ExpiresAt: time.Now()}))
+	require.NoError(t, fixtureTimer(h.app.ctx, h.app.Storage(), &storage.TimerSubscription{InstanceID: "lease", TimerID: "pause", ExpiresAt: time.Now()}))
 	ev := &storage.HistoryEvent{InstanceID: "lease", ActivityID: "$workflow_failed", Command: "close", EventType: storage.HistoryWorkflowCancelled, EventData: encodeError(&WorkflowCancelledError{InstanceID: "lease"}), DataType: "json"}
-	_, err = h.app.storage.DB().Exec("ALTER TABLE workflow_timer_subscriptions RENAME TO hidden_timers")
+	_, err = h.app.Storage().DB().Exec("ALTER TABLE workflow_timer_subscriptions RENAME TO hidden_timers")
 	require.NoError(t, err)
 	require.Error(t, h.app.storage.CloseInstance(h.app.ctx, f, storage.StatusCancelled, nil, ev))
 	inst, err := h.app.storage.GetInstance(h.app.ctx, "lease")
@@ -385,7 +385,7 @@ func testCloseInstanceAtomic(t *testing.T, factory replayAppFactory) {
 	recorded, err := h.app.storage.GetHistoryEvent(h.app.ctx, "lease", ev.ActivityID)
 	require.NoError(t, err)
 	require.Nil(t, recorded)
-	_, err = h.app.storage.DB().Exec("ALTER TABLE hidden_timers RENAME TO workflow_timer_subscriptions")
+	_, err = h.app.Storage().DB().Exec("ALTER TABLE hidden_timers RENAME TO workflow_timer_subscriptions")
 	require.NoError(t, err)
 	require.NoError(t, h.app.storage.CloseInstance(h.app.ctx, f, storage.StatusCancelled, nil, ev))
 	assertCancelledRun(t, h, "lease")

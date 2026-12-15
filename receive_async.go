@@ -1,9 +1,9 @@
 package selvedge
 
-import "github.com/CaliLuke/selvedge/internal/storage"
+import "github.com/CaliLuke/selvedge/backend"
 
 // Pending counts delivered, unconsumed signals at the current command position.
-// It performs no I/O and is safe inside Await predicates. Like IsReady, it must
+// It reads indexed delivery positions and is safe in Await predicates. It must
 // run serially on the workflow coroutine; off-coroutine use is not detected.
 func Pending(ctx *WorkflowContext, channel string) int {
 	if channel == "" || len(channel) > 255 {
@@ -32,11 +32,15 @@ func ReceiveAsync[T any](ctx *WorkflowContext, channel string) (value T, receive
 	if cmd.Recorded != nil {
 		return asyncSignalOutcome[T](ctx, cmd.Recorded)
 	}
-	obs := &storage.HistoryEvent{InstanceID: ctx.InstanceID(), Seq: cmd.Seq, ActivityID: cmd.Key, Command: "receive_async:" + channel, EventType: storage.HistorySignalNone, DataType: "json"}
-	c := &storage.ObservationCommit{Seq: cmd.Seq, Record: obs}
-	if id, ok := ctx.execCtx.NextDeliveredSignal(channel); ok {
-		obs.EventType = storage.HistorySignalReceived
-		c.Consume = &storage.SignalConsume{ID: id, Channel: channel, RequireDeliveredBefore: cmd.Seq}
+	obs := &backend.HistoryEvent{InstanceID: ctx.InstanceID(), Seq: cmd.Seq, ActivityID: cmd.Key, Command: "receive_async:" + channel, EventType: backend.HistorySignalNone, DataType: "json"}
+	c := &backend.ObservationCommit{Seq: cmd.Seq, Record: obs}
+	id, err := ctx.execCtx.NextDeliveredSignal(channel)
+	if err != nil {
+		return zero, false, err
+	}
+	if id != 0 {
+		obs.EventType = backend.HistorySignalReceived
+		c.Consume = &backend.SignalConsume{ID: id, Channel: channel, RequireDeliveredBefore: cmd.Seq}
 	}
 	row, err := commitObservation(ctx, c)
 	if err != nil {
@@ -44,9 +48,9 @@ func ReceiveAsync[T any](ctx *WorkflowContext, channel string) (value T, receive
 	}
 	return asyncSignalOutcome[T](ctx, row)
 }
-func asyncSignalOutcome[T any](ctx *WorkflowContext, row *storage.HistoryEvent) (value T, received bool, err error) {
+func asyncSignalOutcome[T any](ctx *WorkflowContext, row *backend.HistoryEvent) (value T, received bool, err error) {
 	var zero T
-	if row.EventType == storage.HistorySignalNone {
+	if row.EventType == backend.HistorySignalNone {
 		return zero, false, nil
 	}
 	v, err := signalOutcome[T](ctx, row)

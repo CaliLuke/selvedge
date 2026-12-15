@@ -109,7 +109,7 @@ func testAsyncActivitiesRunConcurrently(t *testing.T, factory replayAppFactory) 
 	require.NoError(t, <-done)
 	require.Eventually(t, func() bool {
 		var n int
-		err := h.app.storage.DB().QueryRow("SELECT COUNT(*) FROM workflow_activity_tasks WHERE instance_id=$1 AND status='completed'", id).Scan(&n)
+		err := h.app.Storage().DB().QueryRow("SELECT COUNT(*) FROM workflow_activity_tasks WHERE instance_id=$1 AND status='completed'", id).Scan(&n)
 		return err == nil && n == 3
 	}, 5*time.Second, time.Millisecond)
 	require.NoError(t, h.RunOnce(id))
@@ -323,6 +323,6 @@ func testUnawaitedFutureClosesNormally(t *testing.T, factory replayAppFactory) {
 	require.NoError(t, h.RunOnce(id))
 	assertCompletedLeaseRun(t, h, id)
 	var status string
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT status FROM workflow_activity_tasks WHERE instance_id=$1", id).Scan(&status))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT status FROM workflow_activity_tasks WHERE instance_id=$1", id).Scan(&status))
 	require.Equal(t, "cancelled", status)
 }

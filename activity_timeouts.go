@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 func (a *App) checkActivityTimeouts(ctx context.Context) error {
@@ -33,7 +33,7 @@ func (a *App) checkActivityTimeouts(ctx context.Context) error {
 			continue
 		}
 		err = a.storage.TimeoutActivityTask(ctx, candidate, encodeError(outcome))
-		if errors.Is(err, storage.ErrFenced) {
+		if errors.Is(err, backend.ErrFenced) {
 			continue
 		}
 		if err != nil {

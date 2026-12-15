@@ -18,7 +18,7 @@ func TestWaitWorkflowWakeBetweenReadAndSelect(t *testing.T) {
 
 func s13WaitWakeBetweenReadAndSelect(t *testing.T, factory replayAppFactory) {
 	h := newTypedReplayHarness(t, factory, WithWaitPollInterval(time.Hour))
-	inner := h.app.storage
+	inner := h.app.Storage()
 	require.NoError(t, inner.CreateInstance(context.Background(), &storage.WorkflowInstance{
 		InstanceID: "s13-wake-order", WorkflowName: "unregistered", Status: storage.StatusRunning, InputData: []byte(`null`),
 	}))

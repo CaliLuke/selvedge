@@ -374,15 +374,7 @@ func (s *SQLiteStorage) ListInstances(ctx context.Context, opts ListInstancesOpt
 	query := "SELECT instance_id, workflow_name, status, started_at, updated_at, COALESCE(cancel_reason,'') FROM workflow_instances WHERE 1=1"
 	args := []any{}
 
-	// Handle both new and deprecated filter options
-	workflowFilter := opts.WorkflowNameFilter
-	if workflowFilter == "" {
-		workflowFilter = opts.WorkflowName // Deprecated field
-	}
-	statusFilter := opts.StatusFilter
-	if statusFilter == "" {
-		statusFilter = opts.Status // Deprecated field
-	}
+	workflowFilter, statusFilter := opts.Filters()
 
 	// Apply filters
 	if workflowFilter != "" {
@@ -497,7 +489,7 @@ func (s *SQLiteStorage) ListInstances(ctx context.Context, opts ListInstancesOpt
 // GetHistoryPaginated retrieves history events with pagination.
 // Returns events with id > afterID, up to limit events.
 // Returns (events, hasMore, error).
-func (s *SQLiteStorage) GetHistoryPaginated(ctx context.Context, instanceID string, afterID int64, limit int) ([]*HistoryEvent, bool, error) {
+func (s *SQLiteStorage) GetHistoryPaginated(ctx context.Context, instanceID string, afterID int64, limit int) (page []*HistoryEvent, moreAvailable bool, readErr error) {
 	conn := s.getConn(ctx)
 	// Fetch one extra to check if there are more events
 	rows, err := conn.QueryContext(ctx, `

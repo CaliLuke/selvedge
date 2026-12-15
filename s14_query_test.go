@@ -17,7 +17,7 @@ import (
 func s14Harness(t *testing.T, factory replayAppFactory) (*typedReplayHarness, *faultstore.Store) {
 	t.Helper()
 	h := newTypedReplayHarness(t, factory)
-	fs := faultstore.New(h.app.storage)
+	fs := faultstore.New(h.app.Storage())
 	h.app.storage = fs
 	h.app.engine = replay.NewEngine(fs, h.app.hooks, "s14", errorCodec{})
 	return h, fs
@@ -216,4 +216,23 @@ func s14TestQueryFromSecondApp(t *testing.T, factory replayAppFactory) {
 	_, err = Query[string](context.Background(), other, "missing", "value")
 	var missing *WorkflowNotFoundError
 	require.ErrorAs(t, err, &missing)
+}
+
+func assertSnapshotReads(t *testing.T, fs *faultstore.Store, start int) {
+	t.Helper()
+	for _, statement := range fs.Statements()[start:] {
+		require.True(t, strings.HasPrefix(strings.TrimSpace(statement.SQL), "SELECT "))
+		query := statement.SQL
+		switch {
+		case strings.Contains(query, "FROM workflow_history WHERE instance_id=$1 AND activity_id IN ("):
+		case strings.Contains(query, "FROM workflow_history WHERE instance_id=$1 AND issued_rev<=$2 AND "):
+			require.True(t, strings.HasSuffix(query, " LIMIT 32") || strings.HasSuffix(query, "activity_id=$3"))
+		case strings.Contains(query, "FROM workflow_signals WHERE instance_id=$1 AND delivered_rev<=$2"):
+			require.True(t, strings.HasSuffix(query, " LIMIT 32") || strings.HasPrefix(query, "SELECT count(*),"))
+		default:
+			t.Fatalf("unexpected snapshot read: %s", query)
+		}
+		require.Greater(t, len(statement.Args), 1)
+		require.LessOrEqual(t, len(statement.Args), 33)
+	}
 }

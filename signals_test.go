@@ -120,7 +120,7 @@ func testSignalReplayReadsHistory(t *testing.T, factory replayAppFactory) {
 	require.NoError(t, err)
 	require.Equal(t, `"second"`, string(next.Payload))
 	var consumed int
-	require.NoError(t, h.app.storage.DB().QueryRow("SELECT COUNT(*) FROM workflow_signals WHERE instance_id=$1 AND consumed_key IS NOT NULL", id).Scan(&consumed))
+	require.NoError(t, h.app.Storage().DB().QueryRow("SELECT COUNT(*) FROM workflow_signals WHERE instance_id=$1 AND consumed_key IS NOT NULL", id).Scan(&consumed))
 	require.Equal(t, 1, consumed)
 }
 
@@ -174,7 +174,7 @@ func testConsumeAtomicWithRecord(t *testing.T, factory replayAppFactory) {
 		_, ok, err = s.AcquireLease(h.app.ctx, "lease", "new", time.Second)
 		require.NoError(t, err)
 		require.True(t, ok)
-		_, err = fixtureConsume(h.app.storage, h.app.ctx, &f, id, &storage.HistoryEvent{Seq: 1, InstanceID: "lease", ActivityID: "#1", Command: "receive:inbox", EventType: storage.HistorySignalReceived, EventData: []byte(`1`), DataType: "json"})
+		_, err = fixtureConsume(h.app.Storage(), h.app.ctx, &f, id, &storage.HistoryEvent{Seq: 1, InstanceID: "lease", ActivityID: "#1", Command: "receive:inbox", EventType: storage.HistorySignalReceived, EventData: []byte(`1`), DataType: "json"})
 		require.ErrorIs(t, err, ErrFenced)
 		row, err := h.app.storage.GetHistoryEvent(h.app.ctx, "lease", "#1")
 		require.NoError(t, err)
@@ -322,10 +322,10 @@ func testSignalsNotLostRandomized(t *testing.T, factory replayAppFactory) {
 		}
 		for c := range 6 {
 			var pending, consumed int
-			require.NoError(t, h.app.storage.DB().QueryRow(`SELECT COUNT(*) FILTER (WHERE consumed_key IS NULL),COUNT(*) FILTER (WHERE consumed_key IS NOT NULL) FROM workflow_signals WHERE instance_id=$1 AND channel=$2`, id, fmt.Sprint(c)).Scan(&pending, &consumed))
+			require.NoError(t, h.app.Storage().DB().QueryRow(`SELECT COUNT(*) FILTER (WHERE consumed_key IS NULL),COUNT(*) FILTER (WHERE consumed_key IS NOT NULL) FROM workflow_signals WHERE instance_id=$1 AND channel=$2`, id, fmt.Sprint(c)).Scan(&pending, &consumed))
 			require.Equal(t, sent[c], pending+consumed)
 			var observations int
-			require.NoError(t, h.app.storage.DB().QueryRow(`SELECT COUNT(*) FROM workflow_history WHERE instance_id=$1 AND command=$2`, id, "receive:"+fmt.Sprint(c)).Scan(&observations))
+			require.NoError(t, h.app.Storage().DB().QueryRow(`SELECT COUNT(*) FROM workflow_history WHERE instance_id=$1 AND command=$2`, id, "receive:"+fmt.Sprint(c)).Scan(&observations))
 			require.Equal(t, consumed, observations)
 		}
 	}

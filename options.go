@@ -1,10 +1,12 @@
 package selvedge
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"time"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
 	"github.com/CaliLuke/selvedge/internal/replay"
 )
@@ -23,6 +25,7 @@ type appConfig struct {
 	activityQueues          []string
 	// Database
 	databaseURL string
+	open        backend.Open
 
 	// Service identity
 	serviceName string
@@ -85,6 +88,19 @@ func defaultConfig() *appConfig {
 	}
 }
 
+// WithBackend uses a custom persistence factory for an App or Producer.
+// The last WithBackend or WithDatabase wins. SQL migration and notification
+// options apply to the built-in stores only.
+func WithBackend(open backend.Open) Option {
+	return func(c *appConfig) {
+		c.databaseURL = ""
+		c.open = open
+		if open == nil {
+			c.open = func(context.Context) (backend.Store, error) { return nil, fmt.Errorf("nil backend factory") }
+		}
+	}
+}
+
 // WithDatabase sets the database connection URL.
 // Supported formats:
 //   - SQLite: "file:path/to/db.db" or "sqlite://path/to/db.db"
@@ -92,6 +108,7 @@ func defaultConfig() *appConfig {
 func WithDatabase(url string) Option {
 	return func(c *appConfig) {
 		c.databaseURL = url
+		c.open = nil
 	}
 }
 

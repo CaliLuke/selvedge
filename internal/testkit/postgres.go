@@ -21,7 +21,7 @@ import (
 // PostgresDatabase returns an isolated database and idempotent cleanup. When
 // SELVEDGE_TEST_POSTGRES_URL is set, its role must be allowed to create databases.
 // Otherwise, a disposable PostgreSQL container supplies the database.
-func PostgresDatabase(t *testing.T) (databaseURL string, closeDatabase func()) {
+func PostgresDatabase(t testing.TB) (databaseURL string, closeDatabase func()) {
 	t.Helper()
 	if server := os.Getenv("SELVEDGE_TEST_POSTGRES_URL"); server != "" {
 		return isolatedPostgresDatabase(t, server)
@@ -48,7 +48,7 @@ func PostgresDatabase(t *testing.T) (databaseURL string, closeDatabase func()) {
 	return connection, cleanup
 }
 
-func isolatedPostgresDatabase(t *testing.T, server string) (databaseURL string, closeDatabase func()) {
+func isolatedPostgresDatabase(t testing.TB, server string) (databaseURL string, closeDatabase func()) {
 	t.Helper()
 	address, err := url.Parse(server)
 	if err != nil || (address.Scheme != "postgres" && address.Scheme != "postgresql") {
@@ -88,7 +88,7 @@ func isolatedPostgresDatabase(t *testing.T, server string) (databaseURL string, 
 	return address.String(), cleanup
 }
 
-func postgresCleanup(t *testing.T, remove func(context.Context) error) func() {
+func postgresCleanup(t testing.TB, remove func(context.Context) error) func() {
 	t.Helper()
 	var once sync.Once
 	cleanup := func() {

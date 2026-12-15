@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // ChildOption configures a child workflow start.
@@ -57,7 +57,7 @@ func StartChild[O any](ctx *WorkflowContext, workflow string, input any, opts ..
 	row := cmd.Recorded
 	switch {
 	case row != nil:
-		var reservation storage.ChildReservation
+		var reservation backend.ChildReservation
 		if err = json.Unmarshal(row.ReservationData, &reservation); err != nil {
 			ctx.execCtx.Fail(err)
 			return nil, err
@@ -68,16 +68,15 @@ func StartChild[O any](ctx *WorkflowContext, workflow string, input any, opts ..
 			return nil, err
 		}
 	case ctx.scope.locallyCancelled():
-		event := scopeCancelledEvent(ctx, cmd.Key, command, cmd.Seq, storage.HistoryChildCancelled)
-		event.ReservationData, _ = json.Marshal(storage.ChildReservation{ChildID: id, Workflow: workflow})
+		event := scopeCancelledEvent(ctx, cmd.Key, command, cmd.Seq, backend.HistoryChildCancelled)
+		event.ReservationData, _ = json.Marshal(backend.ChildReservation{ChildID: id, Workflow: workflow})
 		row, err = ctx.execCtx.Storage().RecordHistory(ctx.Context(), ctx.execCtx.Fence(), event)
 		if err != nil {
 			ctx.execCtx.Fail(err)
 			return nil, err
 		}
-		ctx.execCtx.ApplyDelivery(row.DeliveredSeq, storage.DeliveryBatch{HistoryKeys: []string{cmd.Key}})
 	default:
-		row, err = ctx.execCtx.Storage().StartChild(ctx.Context(), ctx.execCtx.Fence(), cmd.Seq, cmd.Key, command, &storage.WorkflowInstance{InstanceID: id, WorkflowName: workflow, InputData: data})
+		row, err = ctx.execCtx.Storage().StartChild(ctx.Context(), ctx.execCtx.Fence(), cmd.Seq, cmd.Key, command, &backend.WorkflowInstance{InstanceID: id, WorkflowName: workflow, InputData: data})
 		if err != nil {
 			ctx.execCtx.Fail(err)
 			return nil, err
@@ -88,7 +87,7 @@ func StartChild[O any](ctx *WorkflowContext, workflow string, input any, opts ..
 	if row.EventData != nil {
 		c.readOutcome(row)
 	}
-	if row.EventType == storage.HistoryChildStartFailed {
+	if row.EventType == backend.HistoryChildStartFailed {
 		c.failDecode(ctx)
 		return nil, c.err
 	}
@@ -105,11 +104,11 @@ func (c *Child[O]) Key() string { return c.key }
 // safe in Await predicates; off-coroutine calls are unsupported and not detected.
 func (c *Child[O]) IsReady() bool { return c.observed || c.exec.Delivered(c.key) }
 
-func (c *Child[O]) readOutcome(row *storage.HistoryEvent) {
+func (c *Child[O]) readOutcome(row *backend.HistoryEvent) {
 	switch row.EventType {
-	case storage.HistoryChildCompleted:
+	case backend.HistoryChildCompleted:
 		c.value, c.err = decodeRecorded[O](row)
-	case storage.HistoryChildFailed, storage.HistoryChildCancelled, storage.HistoryChildStartFailed:
+	case backend.HistoryChildFailed, backend.HistoryChildCancelled, backend.HistoryChildStartFailed:
 		c.err = decodeRecordedError(row)
 	default:
 		c.err = &ReplayDecodeError{InstanceID: row.InstanceID, Key: row.ActivityID, GoType: "child outcome", Err: fmt.Errorf("unexpected event %s", row.EventType)}
@@ -156,7 +155,10 @@ func (c *Child[O]) Get(ctx *WorkflowContext) (O, error) {
 		if err := ctx.execCtx.Check(); err != nil {
 			return zero, err
 		}
-		row, err := ctx.Storage().GetHistoryEvent(ctx.Context(), ctx.InstanceID(), c.key)
+		var row *backend.HistoryEvent
+		if !ctx.execCtx.QueryMode() {
+			row, err = ctx.Storage().GetHistoryEvent(ctx.Context(), ctx.InstanceID(), c.key)
+		}
 		if err != nil {
 			ctx.execCtx.Fail(err)
 			return zero, err
@@ -171,7 +173,7 @@ func (c *Child[O]) Get(ctx *WorkflowContext) (O, error) {
 			return zero, err
 		}
 		if cancellation != nil {
-			row, err = ctx.execCtx.Storage().CancelChild(ctx.Context(), ctx.execCtx.Fence(), &storage.ChildCancel{ChildKey: c.key, ChildCommand: c.command, ChildID: c.id, EventData: encodeError(cancellation)})
+			row, err = ctx.execCtx.Storage().CancelChild(ctx.Context(), ctx.execCtx.Fence(), &backend.ChildCancel{ChildKey: c.key, ChildCommand: c.command, ChildID: c.id, EventData: encodeError(cancellation)})
 			if err != nil {
 				ctx.execCtx.Fail(err)
 				return zero, err
@@ -209,9 +211,9 @@ func (c *Child[O]) Cancel(ctx *WorkflowContext) error {
 	defer cmd.End()
 	// Older histories lack cancellation target metadata. New commands preserve
 	// it so moving a cancellation to another handle cannot silently replay.
-	target := storage.ScopeTarget{Key: c.key, Command: c.command, Kind: "child"}
+	target := backend.ScopeTarget{Key: c.key, Command: c.command, Kind: "child"}
 	if cmd.Recorded != nil && cmd.Recorded.ReservationData != nil {
-		var recorded storage.ScopeTarget
+		var recorded backend.ScopeTarget
 		if err = json.Unmarshal(cmd.Recorded.ReservationData, &recorded); err == nil && recorded != target {
 			err = &NondeterminismError{Seq: cmd.Seq, Key: cmd.Key, Recorded: recorded.Key, Issued: target.Key, Reason: "child cancellation target changed"}
 		}
@@ -222,16 +224,12 @@ func (c *Child[O]) Cancel(ctx *WorkflowContext) error {
 	}
 	if cmd.Recorded == nil {
 		cancellation := &WorkflowCancelledError{InstanceID: ctx.InstanceID(), Reason: "parent cancelled child"}
-		record := &storage.HistoryEvent{InstanceID: ctx.InstanceID(), ActivityID: cmd.Key, Seq: cmd.Seq, Command: "child_cancel", EventType: storage.HistoryChildCancelled, EventData: encodeError(cancellation), DataType: "json"}
+		record := &backend.HistoryEvent{InstanceID: ctx.InstanceID(), ActivityID: cmd.Key, Seq: cmd.Seq, Command: "child_cancel", EventType: backend.HistoryChildCancelled, EventData: encodeError(cancellation), DataType: "json"}
 		record.ReservationData, _ = json.Marshal(target)
-		row, err := ctx.execCtx.Storage().CancelChild(ctx.Context(), ctx.execCtx.Fence(), &storage.ChildCancel{Seq: cmd.Seq, Record: record, ChildKey: c.key, ChildCommand: c.command, ChildID: c.id, EventData: encodeError(cancellation)})
+		_, err := ctx.execCtx.Storage().CancelChild(ctx.Context(), ctx.execCtx.Fence(), &backend.ChildCancel{Seq: cmd.Seq, Record: record, ChildKey: c.key, ChildCommand: c.command, ChildID: c.id, EventData: encodeError(cancellation)})
 		if err != nil {
 			ctx.execCtx.Fail(err)
 			return err
-		}
-		// This fill is self-delivered; a result that arrived earlier stays undelivered.
-		if row.DeliveredSeq > 0 {
-			ctx.execCtx.ApplyDelivery(row.DeliveredSeq, storage.DeliveryBatch{HistoryKeys: []string{c.key}})
 		}
 		ctx.app.wakeDispatcher()
 	}

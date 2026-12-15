@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"runtime"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/hooks"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // ErrQueryCommand rejects commands and guarded observations in a query handler.
@@ -29,7 +29,7 @@ type QueryExecution struct {
 	WorkflowErr error
 }
 
-// ReplayPurpose selects the consumer of a detached snapshot execution.
+// ReplayPurpose selects the consumer of a read-only snapshot execution.
 type ReplayPurpose uint8
 
 const (
@@ -39,8 +39,8 @@ const (
 	VerifyPurpose
 )
 
-// Query replays a detached snapshot without a lease, database access, or hooks.
-func (e *Engine) Query(ctx context.Context, id string, runner WorkflowRunner, snapshot *storage.InstanceSnapshot) (*QueryExecution, error) {
+// Query replays a frozen snapshot without a lease, mutations, or hooks.
+func (e *Engine) Query(ctx context.Context, id string, runner WorkflowRunner, snapshot *Snapshot) (*QueryExecution, error) {
 	execution, err := e.Replay(ctx, id, runner, snapshot, QueryPurpose)
 	if err != nil {
 		if execution != nil {
@@ -53,7 +53,7 @@ func (e *Engine) Query(ctx context.Context, id string, runner WorkflowRunner, sn
 
 // Replay is the shared read-only execution path for queries and history verification.
 // A returned execution must be closed even when divergence is non-nil.
-func (e *Engine) Replay(ctx context.Context, id string, runner WorkflowRunner, snapshot *storage.InstanceSnapshot, purpose ReplayPurpose) (*QueryExecution, error) {
+func (e *Engine) Replay(ctx context.Context, id string, runner WorkflowRunner, snapshot *Snapshot, purpose ReplayPurpose) (*QueryExecution, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -61,20 +61,7 @@ func (e *Engine) Replay(ctx context.Context, id string, runner WorkflowRunner, s
 	ec.queryMode = true
 	ec.engine = &Engine{hooks: &hooks.NoOpHooks{}}
 	ec.engine.storage = &queryStorage{snapshot: snapshot, execution: ec}
-	for _, row := range snapshot.History {
-		if row.Seq == 0 {
-			continue
-		}
-		ec.byKey[row.ActivityID] = row
-		ec.bySeq[row.Seq] = row
-		ec.deliveries[row.ActivityID] = row.DeliveredSeq
-		if row.Seq > ec.maxRecordedSeq {
-			ec.maxRecordedSeq = row.Seq
-		}
-	}
-	for _, p := range snapshot.Signals {
-		ec.signals[p.ID] = p
-	}
+	ec.stream = snapshot.stream(backend.Commands)
 	replayRunner := runner
 	if purpose == QueryPurpose {
 		replayRunner = func(ec *ExecutionContext) (any, error) { _, _ = runner(ec); return nil, ec.stopQuery() }
@@ -86,8 +73,13 @@ func (e *Engine) Replay(ctx context.Context, id string, runner WorkflowRunner, s
 		<-co.exited
 		q.coroutine = nil
 	}
-	if err := ec.checkLeftover(); err != nil {
-		return q, err
+	leftover := ec.checkLeftover()
+	if err := ec.readFailure(); err != nil {
+		q.Close()
+		return nil, err
+	}
+	if leftover != nil {
+		return q, leftover
 	}
 	if err := ctx.Err(); err != nil {
 		return q, err

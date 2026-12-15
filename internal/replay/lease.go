@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CaliLuke/selvedge/internal/storage"
+	"github.com/CaliLuke/selvedge/backend"
 )
 
 // ErrLeaseLost means the execution can no longer safely use its lease.
@@ -64,7 +64,7 @@ func (e *Engine) ConfigureLease(config LeaseConfig, clock func() Clock) error {
 // Execution tracks a conservative monotonic belief, including request latency.
 type Execution struct {
 	closed      bool // Accessed only by the dispatch goroutine.
-	fence       storage.Fence
+	fence       backend.Fence
 	clk         Clock
 	mu          sync.Mutex
 	grantedAt   time.Time
@@ -84,7 +84,7 @@ func (x *Execution) Check() error {
 	}
 	return x.lost
 }
-func (x *Execution) renew(ctx context.Context, s storage.Storage) {
+func (x *Execution) renew(ctx context.Context, s backend.Store) {
 	t0 := x.clk.Now()
 	ok, err := s.RenewLease(ctx, x.fence, x.ttl)
 	x.mu.Lock()
@@ -99,7 +99,7 @@ func (x *Execution) renew(ctx context.Context, s storage.Storage) {
 		x.grantedAt = t0
 	}
 }
-func (x *Execution) keepAlive(ctx context.Context, s storage.Storage, interval time.Duration, done chan<- struct{}) {
+func (x *Execution) keepAlive(ctx context.Context, s backend.Store, interval time.Duration, done chan<- struct{}) {
 	defer close(done)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()

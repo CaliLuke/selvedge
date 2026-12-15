@@ -25,6 +25,8 @@ server's test database, so never use an application database. Go 1.27.3, Python
 3.9+, and Docker (or that test URL) are prerequisites. Prek 0.5.10 is the tested
 hook version; the config rejects older versions.
 
+The [optional SurrealDB 4 module](../surrealdb/README.md) has a separate native build and CI job. Run `make check-surrealdb` to include its race and crash recovery tests.
+
 See [quality-gate policy](quality-gates.md) for enforced checks, explicit
 coverage debt, package floors, and the Halstead-based maintainability gate.
 

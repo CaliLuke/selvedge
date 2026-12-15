@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/CaliLuke/selvedge/backend"
 	"github.com/CaliLuke/selvedge/internal/replay"
-	"github.com/CaliLuke/selvedge/internal/storage"
 )
 
 // ReceiveWithTimeout receives the oldest signal on channel or returns an error
@@ -38,7 +38,7 @@ func ReceiveWithTimeout[T any](ctx *WorkflowContext, channel string, timeout tim
 	if cmd.Recorded != nil && cmd.Recorded.EventData != nil {
 		return timeoutOutcome[T](ctx, cmd.Recorded)
 	}
-	record := &storage.HistoryEvent{InstanceID: ctx.InstanceID(), ActivityID: cmd.Key, Seq: cmd.Seq, Command: command, EventType: storage.HistorySignalTimeout, EventData: []byte(`true`), DataType: "json"}
+	record := &backend.HistoryEvent{InstanceID: ctx.InstanceID(), ActivityID: cmd.Key, Seq: cmd.Seq, Command: command, EventType: backend.HistorySignalTimeout, EventData: []byte(`true`), DataType: "json"}
 	if timeout <= 0 {
 		stored, err := ctx.execCtx.Storage().RecordHistory(ctx.Context(), ctx.execCtx.Fence(), record)
 		if err != nil {
@@ -47,7 +47,7 @@ func ReceiveWithTimeout[T any](ctx *WorkflowContext, channel string, timeout tim
 		}
 		return timeoutOutcome[T](ctx, stored)
 	}
-	commit := &storage.ObservationCommit{Seq: cmd.Seq, DeliverAll: true, Record: record}
+	commit := &backend.ObservationCommit{Seq: cmd.Seq, DeliverAll: true, Record: record}
 	s := ctx.execCtx.Storage()
 	// Read monotone conditions in reverse priority. Deciding in priority order
 	// then chooses an outcome valid at one point during these reads.
@@ -56,7 +56,7 @@ func ReceiveWithTimeout[T any](ctx *WorkflowContext, channel string, timeout tim
 		ctx.execCtx.Fail(err)
 		return zero, err
 	}
-	fired := row != nil && row.EventType == storage.HistoryTimerExpired && row.EventData != nil
+	fired := row != nil && row.EventType == backend.HistoryTimerExpired && row.EventData != nil
 	signal, err := s.NextSignal(ctx.Context(), ctx.InstanceID(), channel)
 	if err != nil {
 		ctx.execCtx.Fail(err)
@@ -69,14 +69,14 @@ func ReceiveWithTimeout[T any](ctx *WorkflowContext, channel string, timeout tim
 	}
 	switch {
 	case cancellation != nil:
-		record.EventType = storage.HistorySignalCancelled
+		record.EventType = backend.HistorySignalCancelled
 		record.EventData = encodeError(cancellation)
-		commit.Retire = &storage.TimerRetire{Key: timer.Key()}
+		commit.Retire = &backend.TimerRetire{Key: timer.Key()}
 	case signal != nil:
-		record.EventType = storage.HistorySignalReceived
+		record.EventType = backend.HistorySignalReceived
 		record.EventData = signal.Payload
-		commit.Consume = &storage.SignalConsume{ID: signal.ID, Channel: channel}
-		commit.Retire = &storage.TimerRetire{Key: timer.Key()}
+		commit.Consume = &backend.SignalConsume{ID: signal.ID, Channel: channel}
+		commit.Retire = &backend.TimerRetire{Key: timer.Key()}
 	case fired:
 		// The timeout observation is already prepared above.
 	default:
@@ -88,8 +88,8 @@ func ReceiveWithTimeout[T any](ctx *WorkflowContext, channel string, timeout tim
 	}
 	return timeoutOutcome[T](ctx, stored)
 }
-func timeoutOutcome[T any](ctx *WorkflowContext, row *storage.HistoryEvent) (T, error) {
-	if row.EventType == storage.HistorySignalTimeout {
+func timeoutOutcome[T any](ctx *WorkflowContext, row *backend.HistoryEvent) (T, error) {
+	if row.EventType == backend.HistorySignalTimeout {
 		var zero T
 		return zero, context.DeadlineExceeded
 	}

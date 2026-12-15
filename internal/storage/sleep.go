@@ -3,13 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
-	"time"
 )
-
-// SleepReservation holds immutable command metadata; EventData holds the winning observation.
-type SleepReservation struct {
-	ExpiresAt time.Time `json:"expires_at"`
-}
 
 func reserveTimer(ctx context.Context, s Storage, f *Fence, seq int64, timer *TimerSubscription) (stored *HistoryEvent, err error) {
 	if f == nil || f.InstanceID != timer.InstanceID {
